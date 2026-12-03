@@ -29,6 +29,13 @@ export interface PrivateWallet {
     }): Promise<void>;
     /** the wallet's state is known (cache restored or synced) */
     readonly stateKnown: boolean;
+    /**
+     * the ML-KEM key in the indexer's key directory (start() publishes it once, through the private transport): without
+     * it nobody can pay the address except by a payment link. 'published' | 'unknown' | 'not published: <reason>'
+     */
+    readonly pqKeyStatus: string;
+    /** publish the ML-KEM key now if the directory does not serve it yet (retry after an error) */
+    ensurePqKeyPublished(): Promise<boolean>;
     balances(): Promise<PrivateBalance[]>;
     /** public -> private. The deposit is public on-chain: address, token and amount are visible */
     shield(from: LocalAccount, token: Address, amount: bigint): Promise<Hex>;
@@ -292,6 +299,8 @@ export declare class VaultWalletAdapter implements PrivateWallet {
         address: Address;
         index: number;
     }>;
+    get pqKeyStatus(): string;
+    ensurePqKeyPublished(): Promise<boolean>;
     /** the quote RPC route quotes read through (undefined: the public RPC) */
     get quoteRpc(): string | undefined;
     /** the SDK wallet's quote client is not the public one (tests) */

@@ -8,6 +8,9 @@ client-side orders on **Elysium** (EVM chain 99901), from Node or the browser.
 - **Orders never leave your machine.** Limit, take-profit / stop-loss / trailing, DCA, TWAP, snipes and withdrawals in
   waves run in your process. Trigger levels and schedules are never sent to a server: each part goes out as an ordinary
   private transaction after a random delay.
+- **Post-quantum notes (0.2.0).** Notes to others are encrypted with hybrid X25519 + ML-KEM-768, your own notes with a
+  symmetric key, all in one 1,224-byte shape; the address carries your ML-KEM key hash (see
+  [Post-quantum notes](#post-quantum-notes)).
 - **Sub-second.** Measured click → inclusion on Elysium mainnet (see [Speed](#speed)).
 
 Full docs: <https://sottoprivacy.xyz/docs/sdk>.
@@ -27,12 +30,13 @@ const sotto = await Sotto.connect({
   seed: process.env.SOTTO_SEED!,          // or { privateKey } or { signer }
   store: fileStore('./sotto-state.json'), // encrypted device state (synced notes, tickets, orders)
 })
-console.log('my private address', sotto.address) // sotto1…
+console.log('my private address', sotto.address) // sotto1… (198 characters)
+console.log('payment link', sotto.paymentLink({ withKey: true })) // address + your ML-KEM key
 
 await sotto.deposit('HYPE', '1')                  // public → private (the deposit itself is public)
 console.log(await sotto.balances())
 
-const r = await sotto.send('sotto1q…friend', 'USDC', '25') // private → private
+const r = await sotto.send('sotto1…friend', 'USDC', '25') // private → private (an address or a sotto: payment link)
 console.log(r.hash, r.timing.clickToIncludedMs, 'ms')
 
 await sotto.swap({ from: 'USDC', to: 'HYPE', amount: '10', slippage: 0.5 })
@@ -53,7 +57,10 @@ Numbers are refused (precision). Tokens are addresses or `'HYPE'` / `'WHYPE'` / 
 | `ready()` | load the prover, sync the private state (called by every action on first use) | nothing |
 | `balances()`, `balance(token)` | private balances | nothing |
 | `deposit(token, amount)` / `makePrivate` | public → private | depositor, token, amount |
-| `send(to, token, amount)` | private → private | that *a* private transaction happened |
+| `send(to, token, amount)` | private → private; `to` = `sotto1…` address, `sotto:` payment link or `@name` (see below) | that *a* private transaction happened |
+| `paymentLink({ withKey? })` | `sotto:<address>`, with `?pk=<your ML-KEM key>` when `withKey` | nothing |
+| `pqKeyStatus()`, `ensurePqKeyPublished()` | your ML-KEM key in the key directory (published by `ready()`) | nothing (an HTTP request to the indexer) |
+| `exportAuditorKeys()` | **sensitive**: read-only keys for an auditor (viewing key, self-note key, ML-KEM key seed) | nothing |
 | `swap({ from, to, amount, slippage })` | swap inside the private balance | the trade at the venue, not who made it |
 | `buy(token, amountHype)` / `sell(token, { share \| amount })` | quick meme trades; `result.path` = `ticket` / `prepared` / `fallback` | same as swap |
 | `withdraw({ token, amount, to?, fresh?, gasDrop? })` | private → public (fresh one-time address by default) | token, amount, recipient |
@@ -72,10 +79,51 @@ and `timing.stages` holds each step (`proof-ready`, `submitted`, `relayer-sent`,
 
 Every rejection is a `SottoError` with a stable `code`: `INVALID_ARGUMENT`, `INSUFFICIENT_BALANCE`, `NO_ROUTE`,
 `SLIPPAGE`, `PRICE_CHECK`, `FEE_TOO_HIGH`, `RELAYER_REFUSED`, `SERVICE_UNAVAILABLE`, `NOT_READY`, `LIMIT`,
-`EXIT_QUEUED`, `TIMEOUT`, `OUTCOME_UNKNOWN`, `KEY`, `UNKNOWN`. Error messages and `cause` are redacted (no URLs, so no
+`EXIT_QUEUED`, `TIMEOUT`, `OUTCOME_UNKNOWN`, `KEY`, `RECIPIENT_KEY` (the recipient's post-quantum key is not
+published yet, or a payment link / directory answer failed the hash check: nothing was sent), `NAME_UNAVAILABLE`
+(@names cannot be paid yet, see below), `UNKNOWN`. Error messages and `cause` are redacted (no URLs, so no
 RPC API keys). `retryable` is true only when the action never reached the relayer; the
 client retries those itself (`retry: { attempts, delayMs }`, default 2 attempts) and **never** retries an action
 after it was submitted (it could land twice). Such errors carry the `hash`.
+
+## Post-quantum notes
+
+Since 0.2.0 the SDK uses the post-quantum note format of the Sotto wallets. What it means, precisely:
+
+- **Address.** `sotto1` + 192 hex characters (198 in all): your note public key (64), your X25519 encryption key (64)
+  and the SHA3-256 hash of your ML-KEM-768 public key (64). The first 134 characters are the same as in 0.1.x for the
+  same seed; the old 134-character form is refused (`INVALID_ARGUMENT`, "old Sotto address format"). Ask the
+  recipient for their current address.
+- **Keys.** The ML-KEM-768 key pair (FIPS 203) and a symmetric self-note key are derived from your seed (HKDF-SHA256,
+  their own labels), so a restore from the recovery phrase finds everything.
+- **Notes to others are hybrid.** An ephemeral X25519 key agreement plus an ML-KEM-768 encapsulation to the
+  recipient's keys; the cipher key is HKDF-SHA256 of both shared secrets, bound to both public keys and the
+  ciphertext; XChaCha20-Poly1305. Reading such a note needs both secrets: it stays confidential as long as either
+  X25519 or ML-KEM-768 holds. ML-KEM-768 is designed to resist attacks by quantum computers; X25519 alone is not.
+- **Notes to yourself** (change, deposits, swap outputs) are encrypted with the symmetric self-note key, with no
+  public-key step, in the same shape as a hybrid note.
+- **One size.** Every encrypted output is **1,224 bytes** (`0x02` ‖ 32-byte X25519 key ‖ 1,088-byte ML-KEM
+  ciphertext ‖ 87-byte ciphertext ‖ 16-byte tag), dummies included, so a payment cannot be told from change, a merge
+  or a deposit by its outputs. Older 159-byte notes are still read.
+- **Key directory.** The ML-KEM public key (1,184 bytes) does not fit in an address. `ready()` publishes it once to the
+  indexer's key directory (an HTTP request through your `fetch` transport, never a transaction); `pqKeyStatus()` tells
+  you whether it is served. A sender downloads the key and accepts it only if it hashes to the value in the address,
+  so the directory can withhold a key but never substitute one. Lookups fetch a whole bucket of keys sharing the first
+  bits of the hash, so the indexer does not learn whom you pay. A recipient that has not published its key yet makes
+  `send` fail with `RECIPIENT_KEY`.
+- **Payment links.** `paymentLink({ withKey: true })` gives `sotto:<address>?pk=<ML-KEM key, base64url>` (about 1,790
+  characters, public keys only). `send` accepts it and uses the key directly, after the same hash check: no directory
+  needed.
+- **@names.** The first name registry stores 32 bytes per key and cannot hold the ML-KEM key hash; names need a second
+  registry contract that is **not deployed yet**. Until it is, `send('@name', …)` fails with `NAME_UNAVAILABLE` and
+  never falls back to an X25519-only note. Once it is live, a name without a post-quantum key also gives
+  `NAME_UNAVAILABLE`.
+- **Auditors.** `exportAuditorKeys()` returns the viewing key, the self-note key and the ML-KEM key seed: everything
+  needed to read your whole private history, nothing to spend. Treat it like your statements.
+- **What is NOT quantum-resistant.** The zero-knowledge proofs (UltraHonk over BN254) and the ECDSA signatures of
+  Elysium accounts rely on elliptic curves, like the x25519 half of the notes. The post-quantum part protects the
+  *contents of notes on chain* (amounts, tokens, note keys) against someone who stores them now and decrypts later; it
+  does not make the proof system or public accounts quantum-resistant.
 
 ## Bots: key handling
 

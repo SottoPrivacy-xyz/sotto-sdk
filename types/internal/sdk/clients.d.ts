@@ -156,6 +156,25 @@ export declare class IndexerClient {
     }): {
         close(): void;
     };
+    private pqKeys;
+    /** number of ML-KEM keys in the directory (sets the bucket size of a lookup) */
+    pqKeyCount(): Promise<number>;
+    /**
+     * The ML-KEM-768 public key whose SHA3-256 is `keyHash` (a `sotto2` address's last part). Downloads the whole bucket
+     * of keys sharing the hash's first pqBucketBits(count) bits (the same URL for every sender of that bucket) and picks
+     * the match locally, so the indexer does not learn which address is paid. Only a key hashing to `keyHash` is
+     * returned (the directory cannot substitute one); throws if none does (not published, or withheld).
+     */
+    pqKey(keyHash: Uint8Array): Promise<Uint8Array>;
+    /**
+     * Publish an ML-KEM-768 public key (content addressed: anyone may publish any key, it is checked by its hash).
+     * An HTTP request, never a transaction: no public wallet is linked to it. Route it through `fetch` (Tor / OHTTP)
+     * to hide the IP from the indexer.
+     */
+    publishPqKey(publicKey: Uint8Array): Promise<{
+        hash: string;
+        added: boolean;
+    }>;
     private get;
 }
 export interface RelayerQuote {
@@ -308,6 +327,25 @@ export declare class RelayerClient {
     /** aggregate relayer latency (request -> sent -> included), per kind */
     metrics(): Promise<unknown>;
     wait(hash: string, timeoutMs?: number, pollMs?: number): Promise<RelayerStatus>;
+    private pqKeys;
+    /** number of ML-KEM keys in the directory (sets the bucket size of a lookup) */
+    pqKeyCount(): Promise<number>;
+    /**
+     * The ML-KEM-768 public key whose SHA3-256 is `keyHash` (a `sotto2` address's last part). Downloads the whole bucket
+     * of keys sharing the hash's first pqBucketBits(count) bits (the same URL for every sender of that bucket) and picks
+     * the match locally, so the indexer does not learn which address is paid. Only a key hashing to `keyHash` is
+     * returned (the directory cannot substitute one); throws if none does (not published, or withheld).
+     */
+    pqKey(keyHash: Uint8Array): Promise<Uint8Array>;
+    /**
+     * Publish an ML-KEM-768 public key (content addressed: anyone may publish any key, it is checked by its hash).
+     * An HTTP request, never a transaction: no public wallet is linked to it. Route it through `fetch` (Tor / OHTTP)
+     * to hide the IP from the indexer.
+     */
+    publishPqKey(publicKey: Uint8Array): Promise<{
+        hash: string;
+        added: boolean;
+    }>;
     private get;
     private post;
 }

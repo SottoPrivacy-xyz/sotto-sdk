@@ -5,6 +5,7 @@ export * from './routeCheck';
 export * from './utils';
 export * from './keys';
 export * from './encryption';
+export * from './pq';
 export * from './note';
 export * from './tree';
 export * from './prover';

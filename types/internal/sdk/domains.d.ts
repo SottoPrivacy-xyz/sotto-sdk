@@ -26,6 +26,23 @@ export declare const KEY_DOMAINS: {
     readonly view: "sotto/view/v1";
     /** note encryption key = sha256(note ‖ x25519 shared secret) */
     readonly note: "sotto/note/v1";
+    /**
+     * symmetric self-note key = HKDF-SHA256(seed, info = selfNote), 32 bytes (encryption.ts deriveSelfNoteKey). Encrypts
+     * the notes a wallet makes for itself without a public-key step (post-quantum); independent of the viewing key.
+     */
+    readonly selfNote: "sotto/self-note/v1";
+    /** ML-KEM-768 KeyGen seed (d ‖ z) = HKDF-SHA256(seed, info = pqKem, 64) (pq.ts) */
+    readonly pqKem: "sotto/pq-kem/v1";
+    /**
+     * hybrid note key ‖ nonce = HKDF-SHA256(x25519 shared ‖ ML-KEM shared, info = noteHybrid ‖ version ‖ ephemeral x25519
+     * key ‖ recipient x25519 key ‖ SHA3-256(recipient ML-KEM key) ‖ ML-KEM ciphertext) (encryption.ts)
+     */
+    readonly noteHybrid: "sotto/note/hybrid/v1";
+    /**
+     * long (1224-byte) self-note key ‖ nonce = HKDF-SHA256(self-note key, info = noteSelfLong ‖ head), the note shaped
+     * exactly like a hybrid note (encryption.ts encryptSelfNoteLong)
+     */
+    readonly noteSelfLong: "sotto/note/self-long/v1";
     /** seed of the private keys from a BIP39 seed (mnemonic.ts) */
     readonly mnemonicSeed: "sotto/seed/mnemonic/v1";
     /** seed of the private keys from a raw EVM private key (CLI scripts only, scripts/lib.ts) */
@@ -36,8 +53,10 @@ export declare const KEY_DOMAINS: {
     readonly hlAgent: "sotto/hl-agent/v1";
 };
 /**
- * Shielded (private) address = ADDRESS_PREFIX + 64 hex note pubkey + 64 hex encryption key. The `1` separates the
- * name from the data, as in bech32 human-readable parts.
+ * Shielded (private) address = ADDRESS_PREFIX + 64 hex note pubkey + 64 hex x25519 encryption key + 64 hex SHA3-256 of
+ * the ML-KEM-768 public key (198 characters; the key itself comes from the key directory or a payment link and is
+ * checked against the hash). The `1` separates the name from the data, as in bech32 human-readable parts. The
+ * pre-PQ form (ADDRESS_PREFIX + 128 hex, no key hash) is refused with a clear error.
  */
 export declare const ADDRESS_PREFIX = "sotto1";
 export declare const DOMAINS: {

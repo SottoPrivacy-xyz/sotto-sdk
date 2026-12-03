@@ -63,6 +63,8 @@ export interface VaultDeployment {
     chainId: number;
     hub: Address;
     registry: Address;
+    /** SottoRegistryV2 (ML-KEM key hash of each @name). Unset = @names cannot be paid or registered (clear error) */
+    registryV2?: Address;
     vault: Address;
     vaultSwapAdapter: Address;
     WHYPE: Address;
@@ -367,6 +369,8 @@ export declare class SottoVaultWallet {
         onPrivacy?: (w: PrivacyWarning) => void;
         /** partial privacy config merged over the defaults */
         privacy?: Partial<PrivacyConfig>;
+        /** publish the ML-KEM key to the key directory at start() (default true: otherwise the address cannot be paid) */
+        autoPublishPqKey?: boolean;
         /** device storage (chrome.storage / localStorage adapter from scheduler.ts); encrypted with the keys */
         store?: KVStore;
         /** transport options for indexer + relayer (custom fetch for Tor / OHTTP / proxy, see docs/EXTENSION.md) */
@@ -541,8 +545,41 @@ export declare class SottoVaultWallet {
     /** the indexer's full token list (same for everyone), refreshed every minute */
     private tokens;
     private tokenMeta;
+    /**
+     * '@name', a `sotto1…` address (or payment link) or a decoded address -> the recipient, with its ML-KEM key: from
+     * the address / link itself, else from the key directory, always checked against the address's key hash.
+     */
     resolve(to: Recipient): Promise<ShieldedAddress>;
-    /** Register @name (sent from `wallet`, which becomes the publicly linked controller). */
+    private resolveName;
+    /**
+     * Attach this wallet's ML-KEM key hash to @name (SottoRegistryV2), so it can be paid. Sent from the name's controller
+     * (already publicly linked to the name); the wallet publishes the key itself at start (publishPqKey).
+     */
+    setPqKeyHash(wallet: WalletClient, name: string): Promise<Hex>;
+    /**
+     * Publish this wallet's ML-KEM-768 key to the key directory (an HTTP request to the indexer through the wallet's
+     * transport, not a transaction: no public wallet is linked). start() does it once by itself.
+     */
+    publishPqKey(): Promise<{
+        hash: string;
+        added: boolean;
+    }>;
+    /** true if the key directory serves this wallet's ML-KEM key (i.e. the address can be paid without a payment link) */
+    pqKeyPublished(): Promise<boolean>;
+    /**
+     * Make sure the key directory serves this wallet's ML-KEM key (once per indexer, remembered in the store): a lookup
+     * (bucketed, like any sender's), and a publish only if it is missing. Run by start(); errors are kept for the UI
+     * (`pqKeyStatus`) and retried at the next start.
+     */
+    ensurePqKeyPublished(): Promise<boolean>;
+    private pqPublishing?;
+    private readonly autoPublishPqKey;
+    /** 'published', 'unknown' (not checked yet) or 'not published: <reason>' */
+    pqKeyStatus: string;
+    /**
+     * Register @name: SottoRegistry (the name, publicly linked to `wallet` as its controller) and SottoRegistryV2 (the
+     * ML-KEM key hash, so the name can be paid). Two transactions from `wallet`. Throws while SottoRegistryV2 is missing.
+     */
     register(wallet: WalletClient, name: string): Promise<Hex>;
     /**
      * Relayer fee for `kind`, in units of `token` (WHYPE / USDC from the shared fee table), checked against the
@@ -688,6 +725,22 @@ export declare class SottoVaultWallet {
     /** withdraw() that also returns the action's timeline (marks click ... confirmed, relayer timings, block) */
     withdrawTimed(token: Address, amount: bigint, recipient?: Address, o?: WithdrawOptions): Promise<TimedHash>;
     private withdrawWith;
+    /**
+     * Withdraw EVERYTHING of `token` to the public `recipient` (leaving the system, e.g. emptying a test wallet): the two
+     * largest notes per transaction, the relayer fee taken from them, no change, exact amounts (not rounded: rounding
+     * would leave change behind). Stops when the next pair cannot pay its own fee; that rest is `left` (dust in `dust`
+     * notes). No merges: a merge costs a fee and gains nothing here. Not a private exit: use withdraw / requestWithdrawal.
+     * (2026-12-03 mainnet: "withdraw balance - fee" could not empty a wallet: the fee for the merges it needed first was
+     * not counted, and a merge of two dust notes asked for a negative note: "value does not fit".)
+     */
+    withdrawAll(token: Address, recipient: Address, o?: {
+        maxTx?: number;
+    }): Promise<{
+        hashes: Hex[];
+        withdrawn: bigint;
+        left: bigint;
+        dust: number;
+    }>;
     /** everything a withdrawal decides before the proof: rounded amount, recipient (fresh address), warnings, fee kind */
     private withdrawPlan;
     private recordWithdraw;

@@ -2,7 +2,7 @@
  * Private history export for an exchange, a bank or an auditor ("show where my funds came from").
  *
  *   const report = await buildHistory(wallet)            // the user, with their keys
- *   const check = await verifyHistory(client, indexerUrl, report, { viewingKey })   // the auditor, without spending keys
+ *   const check = await verifyHistory(client, indexerUrl, report, exportAuditorKeys(keys))   // the auditor, without spending keys
  *
  * The report lists every note of the user: opening (amount, blinding, note public key), the transaction that created
  * it and, for spent notes, the transaction that spent it plus the "nullifier opening" Poseidon(key, commitment, index).
@@ -68,6 +68,23 @@ export declare function buildHistory(w: SottoWallet): Promise<HistoryReport>;
 export declare function historyCsv(r: HistoryReport): string;
 /** Viewing key to hand to an auditor (lets them see incoming notes, never spend). Keep it as private as a statement. */
 export declare const exportViewingKey: (keys: SottoKeys) => `0x${string}`;
+/**
+ * Self-note key to hand to an auditor together with the viewing key: the viewing key alone does not open the notes
+ * the wallet made for itself once self-notes are written (encryption.ts). Same sensitivity as the viewing key.
+ */
+export declare const exportSelfNoteKey: (keys: SottoKeys) => `0x${string}`;
+/**
+ * ML-KEM KeyGen seed (64 bytes) to hand to an auditor as well: neither the viewing key nor the self-note key opens the
+ * hybrid notes others sent to the `sotto2` address (x25519 + ML-KEM-768), nor the wallet's own outputs of a
+ * transaction that paid a `sotto2` address. Same sensitivity as the viewing key.
+ */
+export declare const exportPqKeySeed: (keys: SottoKeys) => `0x${string}`;
+/** everything an auditor needs to read every note of the wallet (none of it can spend) */
+export declare const exportAuditorKeys: (keys: SottoKeys) => {
+    viewingKey: `0x${string}`;
+    selfNoteKey: `0x${string}`;
+    pqKeySeed: `0x${string}`;
+};
 export interface HistoryCheck {
     ok: boolean;
     notesChecked: number;
@@ -79,4 +96,6 @@ export interface HistoryCheck {
 /** Auditor side: verify a report against the chain (and, with the viewing key, check nothing is missing) */
 export declare function verifyHistory(client: PublicClient, indexerUrl: string, r: HistoryReport, o?: {
     viewingKey?: Hex;
+    selfNoteKey?: Hex;
+    pqKeySeed?: Hex;
 }): Promise<HistoryCheck>;

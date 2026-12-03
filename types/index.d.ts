@@ -9,7 +9,8 @@
 import { Sotto } from './sotto';
 import { connect } from './connect';
 export { Sotto, connect };
-export type { Backend, WalletLike, CoreLike, PerpsLike, HyperEvmLike, SottoOptions, RetryOptions, OrderInput, PreparedHandle, PrepareApi, QuickApi, TicketApi, PerpsApi, HyperEvmApi, LaunchApi } from './sotto';
+export type { Backend, WalletLike, CoreLike, PerpsLike, HyperEvmLike, SottoOptions, RetryOptions, OrderInput, PreparedHandle, PrepareApi, QuickApi, TicketApi, PerpsApi, HyperEvmApi, LaunchApi, AuditorKeys } from './sotto';
+export { checkRecipient } from './sotto';
 export type { ConnectOptions, SignerLike } from './connect';
 export { SottoError, toSottoError, RETRYABLE, type SottoErrorCode } from './errors';
 export type { TokenRef, Amount, Services, Timing, ActionResult, Balance, WithdrawResult, Quote, SottoEvents } from './types';

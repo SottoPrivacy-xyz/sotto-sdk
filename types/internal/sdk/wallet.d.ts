@@ -118,7 +118,22 @@ export declare class SottoWallet {
     balance(token: Address): Promise<bigint>;
     /** Private balance in every pool the indexer knows (skips empty ones) */
     balances(): Promise<PrivateBalance[]>;
+    /**
+     * A `sotto1…` address (or payment link) or a decoded address -> the recipient with its ML-KEM key (from the link, else
+     * the key directory; checked against the address). @names need SottoRegistryV2, which these v1 pools do not use.
+     */
     resolve(to: Recipient): Promise<ShieldedAddress>;
+    private resolveName;
+    /**
+     * Publish this wallet's ML-KEM-768 key to the key directory (an HTTP request to the indexer, not a transaction: no
+     * public wallet is linked). Needed once before others can pay the address without a payment link.
+     */
+    publishPqKey(): Promise<{
+        hash: string;
+        added: boolean;
+    }>;
+    /** true if the key directory serves this wallet's ML-KEM key */
+    pqKeyPublished(): Promise<boolean>;
     /**
      * Register @name for this wallet's Sotto address. Sent from `wallet`, which becomes the name's controller and is
      * publicly linked to the name: use a fresh address if that matters. 3-20 chars: a-z 0-9 _

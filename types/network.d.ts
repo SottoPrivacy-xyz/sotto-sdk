@@ -21,7 +21,7 @@ export interface NetworkPreset {
  * The deployment fields the client reads: contracts it calls or checks, tokens, the pinned relayer, fee and price
  * parameters. Nothing else ships (no admin / treasury / deployer / role addresses).
  */
-export declare const DEPLOYMENT_FIELDS: readonly ["chainId", "deployBlock", "hub", "registry", "vault", "vaultSwapAdapter", "ticketSwapAdapter", "sessionFundingAdapter", "perpsBridge", "perpsBridgeFeeBps", "swapFeeBps", "relayer", "WHYPE", "USDC", "v3Quoter", "hypeUsdCents", "rootHistorySize"];
+export declare const DEPLOYMENT_FIELDS: readonly ["chainId", "deployBlock", "hub", "registry", "registryV2", "vault", "vaultSwapAdapter", "ticketSwapAdapter", "sessionFundingAdapter", "perpsBridge", "perpsBridgeFeeBps", "swapFeeBps", "relayer", "WHYPE", "USDC", "v3Quoter", "hypeUsdCents", "rootHistorySize"];
 export declare function pickDeployment(d: Record<string, unknown>): NetworkPreset['deployment'];
 /** the public Sotto services */
 export declare const PUBLIC_SERVICES: Services;

@@ -540,5 +540,5 @@ export declare function describeOrder(x: Pick<Order, 'spec' | 'slots' | 'fillsDo
     price: (p: number) => string;
 }): string;
 /** what the UI must say next to orders (they run on this device only) */
-export declare const ORDERS_RUN_NOTE = "Orders run on this device only: their levels and schedules never leave it. They execute only while this wallet is running (browser open / tab open). For 24/7 orders run a bot with the Sotto SDK.";
+export declare const ORDERS_RUN_NOTE = "Orders run on this device only: their levels and schedules never leave it. They execute only while this wallet is running (browser open / tab open).";
 export {};

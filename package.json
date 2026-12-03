@@ -1,6 +1,6 @@
 {
   "name": "@sotto/sdk",
-  "version": "0.1.4",
+  "version": "0.2.0",
   "description": "Private balances, sends, swaps, quick meme trades, withdrawals, Hyperliquid perps from fresh accounts and client-side orders on Elysium. Keys and proofs stay in your process.",
   "type": "module",
   "license": "UNLICENSED",
@@ -41,13 +41,15 @@
     "types",
     "artifacts",
     "examples",
-    "README.md"
+    "README.md",
+    "CHANGELOG.md"
   ],
   "dependencies": {
     "@aztec-foundation/bb.js": "6.0.0",
     "@noble/ciphers": "1.3.0",
     "@noble/curves": "1.9.7",
     "@noble/hashes": "1.8.0",
+    "@noble/post-quantum": "0.4.1",
     "@noir-lang/noir_js": "1.0.0",
     "@scure/bip32": "1.7.0",
     "@scure/bip39": "1.6.0",

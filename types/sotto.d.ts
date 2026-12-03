@@ -34,6 +34,10 @@ export interface WalletLike {
     start(o?: {
         warmup?: boolean;
     }): Promise<void>;
+    /** the ML-KEM key in the indexer's key directory: 'published' | 'unknown' | 'not published: <reason>' */
+    readonly pqKeyStatus?: string;
+    /** publish the ML-KEM key now if the directory does not serve it yet (start() does it once by itself) */
+    ensurePqKeyPublished?(): Promise<boolean>;
     balances(): Promise<{
         token: Address;
         symbol: string;
@@ -229,6 +233,10 @@ export interface Backend {
         delete(k: string): Promise<void>;
     };
     privateAddress: string;
+    /** `sotto:<address>`, with `?pk=<ML-KEM key>` when `withKey` */
+    paymentLink?: (withKey: boolean) => string;
+    /** the read-only keys of an auditor (viewing key, self-note key, ML-KEM key seed) */
+    auditorKeys?: () => AuditorKeys;
     publicAddress?: Address;
     /**
      * the device store survives a restart (a file / IndexedDB store). false = memory only: fresh-address indexes,
@@ -242,6 +250,21 @@ export interface Backend {
     /** release timers / sockets */
     close?: () => void;
 }
+/** what an auditor needs to read every note of the wallet (no spending key: they cannot move funds) */
+export interface AuditorKeys {
+    /** x25519 viewing key: old notes and the x25519 half of hybrid notes */
+    viewingKey: Hex;
+    /** symmetric self-note key: the notes the wallet made for itself */
+    selfNoteKey: Hex;
+    /** 64-byte ML-KEM-768 KeyGen seed: the post-quantum half of the notes others sent to the wallet */
+    pqKeySeed: Hex;
+}
+/**
+ * A recipient string checked locally before anything is proved: a `sotto1…` address (198 characters), a `sotto:`
+ * payment link (its key is checked against the address hash) or an @name (resolved by the wallet). Errors are
+ * SottoErrors with a clear message; an old 134-character address is refused.
+ */
+export declare function checkRecipient(to: unknown): string;
 export interface RetryOptions {
     /** total attempts for an action that failed BEFORE it was submitted (default 2) */
     attempts?: number;
@@ -262,7 +285,10 @@ export declare class Sotto {
     #private;
     /** connect with a seed, a private key or a signer (see ConnectOptions) */
     static connect: (o: import('./connect').ConnectOptions) => Promise<Sotto>;
-    /** your private (shielded) address, `sotto1…`: give it to people who pay you privately */
+    /**
+     * your private (shielded) address: `sotto1` + note key + x25519 key + SHA3-256 of your ML-KEM-768 key, 198
+     * characters. Give it to people who pay you privately; `paymentLink({ withKey: true })` also carries the key.
+     */
     readonly address: string;
     /** the public EVM address of the key you connected with (deposits come from it); undefined for some signers */
     readonly publicAddress?: Address;
@@ -333,8 +359,34 @@ export declare class Sotto {
     makePrivate(t: TokenRef, amount: Amount): Promise<{
         hash: Hex;
     }>;
-    /** send privately to a `sotto1…` address: amount, token and both parties stay hidden */
+    /**
+     * Send privately: amount, token and both parties stay hidden. `to` is a `sotto1…` address (the recipient's ML-KEM
+     * key comes from the key directory, checked against the address), a `sotto:` payment link (its key is used
+     * directly, also checked) or an @name (needs the post-quantum name registry: NAME_UNAVAILABLE until it is
+     * deployed, never a weaker fallback). The note to the recipient is hybrid X25519 + ML-KEM-768.
+     */
     send(to: string, t: TokenRef, amount: Amount): Promise<ActionResult>;
+    /**
+     * `sotto:<address>`, or with `withKey` `sotto:<address>?pk=<your ML-KEM-768 public key, base64url>` (about 1,790
+     * characters): a sender with the key-carrying link needs no key directory. The link holds public keys only.
+     */
+    paymentLink(o?: {
+        withKey?: boolean;
+    }): string;
+    /**
+     * Whether the indexer's key directory serves your ML-KEM key, so senders can pay your address: 'published',
+     * 'unknown' (not checked yet) or 'not published: <reason>'. The wallet publishes the key when it starts (ready()),
+     * through the configured transport (`fetch`); it is an HTTP request, never a transaction.
+     */
+    pqKeyStatus(): string;
+    /** publish your ML-KEM key now if the directory does not serve it yet (ready() does it once by itself) */
+    ensurePqKeyPublished(): Promise<boolean>;
+    /**
+     * SENSITIVE. The read-only keys an auditor needs to see every note of this wallet (history and balances, never to
+     * spend): the viewing key, the self-note key and the ML-KEM key seed. Whoever holds them can read your whole
+     * private history, now and later. Hand them over only to someone you would show your statements to.
+     */
+    exportAuditorKeys(): AuditorKeys;
     /**
      * Swap inside the private balance (in -> out, the result lands back in it). The trade itself is public on the venue
      * ("the Sotto adapter swapped X for Y"); who traded is not. WHYPE buys of a standard size use a pre-proved ticket.

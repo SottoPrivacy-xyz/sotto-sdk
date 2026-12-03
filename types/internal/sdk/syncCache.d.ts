@@ -44,6 +44,12 @@ export interface SyncMeta {
     root: string;
     notes: StoredNote[];
     savedAt: number;
+    /**
+     * note kinds (encryption.ts NOTE_FORMATS) the client that scanned these leaves could decrypt. A cache from a client
+     * that could not read a kind the current one reads (absent = release 1.0: x25519 only) may have skipped notes of
+     * that kind (e.g. self-notes written by another device of the same seed) and is discarded: one full sync.
+     */
+    kinds?: string[];
 }
 export interface RestoredSync {
     tree: VaultTreeCache;

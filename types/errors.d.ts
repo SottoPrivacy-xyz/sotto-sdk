@@ -29,7 +29,15 @@ export type SottoErrorCode =
 /** the action reached the relayer and its outcome is unknown: it may still land. Check before acting again */
  | 'OUTCOME_UNKNOWN'
 /** the key material is missing, unsafe or could not be decrypted */
- | 'KEY' | 'UNKNOWN';
+ | 'KEY'
+/**
+ * the recipient's post-quantum (ML-KEM-768) key is not available or does not match its address: not published in
+ * the key directory yet, a damaged payment link, or a directory answer that failed the hash check. Nothing was sent;
+ * ask the recipient to open their wallet once, or for a payment link (it carries the key)
+ */
+ | 'RECIPIENT_KEY'
+/** @names cannot be paid: the post-quantum name registry is not deployed, or the name has no post-quantum key yet */
+ | 'NAME_UNAVAILABLE' | 'UNKNOWN';
 /** codes that are safe to retry when the action never reached the relayer */
 export declare const RETRYABLE: ReadonlySet<SottoErrorCode>;
 /** URLs (an RPC URL often carries its API key) and key=value secrets never travel in an error */
