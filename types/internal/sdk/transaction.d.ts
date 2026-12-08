@@ -1,6 +1,6 @@
 import type { MerkleTree } from 'fixed-merkle-tree';
-import { Note } from './note';
-import { SolidityProof } from './prover';
+import { Note } from './note.js';
+import { SolidityProof } from './prover.js';
 export interface ExtData {
     recipient: `0x${string}`;
     extAmount: bigint;

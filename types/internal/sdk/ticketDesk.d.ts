@@ -13,16 +13,16 @@
  * falls back to the normal private swap (proof at click), so a click never fails just because the stock is empty.
  */
 import { type Address, type Hex, type PublicClient } from 'viem';
-import type { SottoKeys } from './keys';
-import type { Note } from './note';
+import type { SottoKeys } from './keys.js';
+import type { Note } from './note.js';
 import type { MerkleTree } from 'fixed-merkle-tree';
-import { type VaultArtifacts } from './vaultTx';
-import { type IndexerClient, type RelayerClient, type SubmitAnswer, type VaultKind } from './clients';
-import { type KVStore } from './scheduler';
-import type { Route, RouteExecution } from './uniswap';
-import type { OpLike } from './timeline';
-import type { PrebuiltExecution, QuoteBookEntry, QuoteKey } from './quoteBook';
-import { type TicketRecord } from './tickets';
+import { type VaultArtifacts } from './vaultTx.js';
+import { type IndexerClient, type RelayerClient, type SubmitAnswer, type VaultKind } from './clients.js';
+import { type KVStore } from './scheduler.js';
+import type { Route, RouteExecution } from './uniswap.js';
+import type { OpLike } from './timeline.js';
+import type { PrebuiltExecution, QuoteBookEntry, QuoteKey } from './quoteBook.js';
+import { type TicketRecord } from './tickets.js';
 export interface TicketDeskOptions {
     /** ready buy tickets per standard size (default DEFAULT_TICKETS_PER_SIZE: 2 x 0.1, 2 x 0.5, 2 x 1, 1 x 5 WHYPE) */
     targets?: Record<string, number>;
@@ -61,6 +61,10 @@ export interface TicketClickOptions {
      * it is not used (final mainnet run 2026-12-02: a site "sell all" through a ticket sold 1,300 of a 633,000 position)
      */
     position?: (string | bigint)[];
+    /** the least the order accepts, whatever the slippage (the number shown to the user) */
+    minOut?: bigint;
+    /** buys: tickets proved with a higher relayer fee are not used */
+    maxFee?: bigint;
 }
 /** what the desk needs from its wallet (closures over the wallet's internals) */
 export interface TicketDeskHost {
@@ -82,7 +86,11 @@ export interface TicketDeskHost {
     tree?(leaves: bigint[]): MerkleTree;
     fee(token: Address, kind: VaultKind): Promise<bigint>;
     /** submit, wait for inclusion, mark the inputs spent and insert the new leaves (throws unless it succeeded) */
-    relaySubmit(submit: () => Promise<SubmitAnswer>, commitments: bigint[], nullifiers: Hex[], op?: OpLike): Promise<Hex>;
+    relaySubmit(submit: () => Promise<SubmitAnswer>, commitments: bigint[], nullifiers: Hex[], op?: OpLike, proof?: {
+        nullifiers: Hex[];
+        commitments: Hex[];
+        order?: Hex;
+    }): Promise<Hex>;
     /**
      * private self-transfer of `note` into [first, rest] (fee from a gas note or from the rest). It may return the
      * commitment of the `first` output: the desk then keeps that note reserved for its future ticket (see reserved()).

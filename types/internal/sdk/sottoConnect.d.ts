@@ -33,6 +33,11 @@ export declare const SOTTO_ERRORS: {
     readonly quoteExpired: 5002;
     /** relayer / indexer / hl-proxy / keeper unreachable, no route, no USD price */
     readonly serviceUnavailable: 5003;
+    /**
+     * a trade reached the relayer and may still go through (data.sent 'unknown', data.refused, data.hash), or an earlier equal
+     * try went through (data.reason 'EARLIER_LANDED', data.hash): look before trying again
+     */
+    readonly outcomeUnknown: 5004;
 };
 export type SottoErrorCode = (typeof SOTTO_ERRORS)[keyof typeof SOTTO_ERRORS];
 export type SottoSessionKind = 'swap' | 'ticket' | 'perps';
@@ -46,7 +51,16 @@ export interface SottoSession {
     /** ms since epoch */
     expiresAt: number;
 }
-export type SottoCapability = 'swap' | 'tickets' | 'perps' | 'perpsFunding' | 'balances';
+/**
+ * what the wallet can do on this network. 'hlSpot' (spot orders through sotto_perpsOrder) and 'hyperevm'
+ * (sotto_hyperEvmQuote / sotto_hyperEvmSend) arrived with extension 1.0.10: an older wallet lacks them.
+ * 'hyperevmHype': sotto_hyperEvmQuote accepts `asset: 'HYPE'` (the recipient gets native HYPE); never send `asset`
+ * to a wallet without it (an older one would ignore it and pay out USDC).
+ * 'dapp': the small tier of third-party sites (their client is @sottoprivacy/sdk/dapp); never reported to the official site.
+ */
+export type SottoCapability = 'swap' | 'tickets' | 'perps' | 'perpsFunding' | 'balances' | 'hlSpot' | 'hyperevm' | 'hyperevmHype' | 'dapp';
+/** what the recipient gets on HyperEVM (the private balance pays USDC either way) */
+export type SottoHyperEvmAsset = 'USDC' | 'HYPE';
 export interface SottoConnectResult {
     version: string;
     /** the wallet's selected public account (also granted for eth_accounts) */
@@ -59,6 +73,9 @@ export interface SottoState {
     connected: boolean;
     balancesShared: boolean;
     session: SottoSession | null;
+    /** connected sites, wallets from extension 1.0.10 on: the Connect version and the capabilities (as sotto_connect) */
+    version?: string;
+    capabilities?: SottoCapability[];
 }
 export interface SottoBalance {
     token: `0x${string}`;
@@ -77,15 +94,21 @@ export interface SottoQuoteParams {
 }
 export interface SottoQuote {
     quoteId: string;
-    /** what the swap really spends: the requested amount rounded for privacy (privacy audit #3); absent from older wallets */
+    /**
+     * the most that leaves the balance of tokenIn: the requested amount rounded for privacy (privacy audit #3), and the
+     * relayer fee when tokenIn pays it (no `gasFee` then); absent from older wallets
+     */
     amountIn?: string;
     /** expected output, after the 0.3 % swap fee */
     amountOut: string;
+    /** the swap with this quote never returns less */
     minOut: string;
     /** the 0.3 % swap fee, in tokenIn */
     feeAmount: string;
-    /** the relayer fee the swap pays from a WHYPE gas note, checked against the wallet's own cap */
+    /** the relayer fee: the MOST the swap pays from a private WHYPE note (absent: it is part of amountIn) */
     gasFee?: string;
+    /** how many transactions the swap may take when it is more than one (notes are merged first) */
+    transactions?: number;
     route: string;
     /** ms since epoch; a quote can be executed once, until then */
     expiresAt: number;
@@ -265,16 +288,36 @@ export interface SottoPerpsState {
         reason: string;
     };
     jobs: SottoPerpsJob[];
+    /**
+     * the same account's Hyperliquid spot balances, USDC included (token units; usdValue at the mid). Absent from older
+     * wallets. Standard account mode keeps them apart from `withdrawable` (main perps); a spot buy moves USDC over.
+     */
+    spot?: SottoSpotBalance[];
     /** the account summary could not be read (or was refused as implausible): the numbers above are 0 */
     error?: string;
     /** what is public about the perps account (privacy audit #6), to show next to funding */
     publicNote?: string;
 }
+/** a Hyperliquid spot balance of the one-time account */
+export interface SottoSpotBalance {
+    /** token name: 'USDC', 'HYPE', 'PURR' */
+    coin: string;
+    total: number;
+    /** on hold for resting orders */
+    hold: number;
+    usdValue: number;
+}
 export interface SottoPerpsOrderParams {
-    /** Hyperliquid coin id: 'BTC', 'xyz:TSLA', '@107' */
+    /**
+     * Hyperliquid coin id: 'BTC', 'xyz:TSLA' (perps) or a spot pair '@107', 'PURR/USDC'. A spot order has leverage 1 and
+     * no tp / sl / reduceOnly; buys move USDC from the account's perps balance to its spot balance first.
+     */
     coin: string;
     isBuy: boolean;
+    /** order size in USD (for a spot order with `sizeCoin`: its value, shown in the approval) */
     sizeUsd: number;
+    /** spot only: the size in tokens (decimal string), e.g. to sell a whole balance; a sell never exceeds the free balance */
+    sizeCoin?: string;
     /** integer 1..100 (clamped to the market's max) */
     leverage: number;
     marginMode: 'cross' | 'isolated';
@@ -283,6 +326,8 @@ export interface SottoPerpsOrderParams {
     tp?: string;
     sl?: string;
     reduceOnly?: boolean;
+    /** the account the page shows, see sotto_perpsClose */
+    account?: string;
 }
 export interface SottoPerpsOrderResult {
     status: 'filled' | 'resting' | 'waiting' | string;
@@ -293,6 +338,86 @@ export interface SottoPerpsOrderResult {
 export interface SottoJob {
     jobId: string | null;
     status: string;
+}
+/** the smallest HyperEVM send: 5 USDC (base units) */
+export declare const SOTTO_HYPEREVM_MIN_USDC = "5000000";
+export interface SottoHyperEvmQuoteParams {
+    /** USDC to send, base units (6 decimals), at least SOTTO_HYPEREVM_MIN_USDC */
+    amount: string;
+    /** the recipient on HyperEVM (chain 999) */
+    to: `0x${string}`;
+    /** default 'USDC'; 'HYPE' only with the capability 'hyperevmHype' */
+    asset?: SottoHyperEvmAsset;
+}
+export interface SottoHyperEvmQuote {
+    /** single use, until expiresAt (about a minute) */
+    quoteId: string;
+    /** USDC on Elysium */
+    token: `0x${string}`;
+    recipient: `0x${string}`;
+    requested: string;
+    /** what goes into the bridge: `requested` rounded for privacy (so the public payout does not repeat a private amount) */
+    amount: string;
+    rounded: boolean;
+    /** USDC that leaves the private balance in all (amount + bridge and keeper fees, + a USDC relayer fee when visible) */
+    spend: string;
+    /** what the recipient gets (absent from wallets before HYPE payouts: USDC) */
+    asset?: SottoHyperEvmAsset;
+    /** decimals of `receive` / `minReceive` (USDC 6, HYPE 18) */
+    receiveDecimals?: number;
+    /** expected arrival on HyperEVM in `asset` base units, and the least the Relay order accepts */
+    receive: string;
+    minReceive: string;
+    /** USDC base units */
+    fees: {
+        bridge: string;
+        keeper: string;
+        relay: string;
+    };
+    /** the relayer fee of the vault transaction: private HYPE (hidden), or USDC when there is no free private HYPE */
+    relayerFee?: {
+        amount: string;
+        token: 'HYPE' | 'USDC';
+        decimals: number;
+    };
+    /** true: the relayer fee would be paid in USDC (visible in that transaction): send only after the user's explicit yes */
+    feeVisible: boolean;
+    minAmount: string;
+    expiresAt: number;
+    warnings: {
+        code: string;
+        level: string;
+        message: string;
+    }[];
+    /** what is public about the send, to show next to it */
+    publicNote: string;
+}
+export interface SottoHyperEvmSendParams {
+    quoteId: string;
+    /** required when the quote has feeVisible: the user said yes to paying the relayer fee in USDC */
+    allowVisibleFee?: boolean;
+    tag?: string;
+}
+export interface SottoHyperEvmSendResult {
+    jobId: string;
+    /** 'sent': the private payment is on chain; the bridge forwards it to Relay (sotto_hyperEvmJobs follows it) */
+    stage: string;
+    recipient: `0x${string}`;
+    amount: string;
+    asset?: SottoHyperEvmAsset;
+    vaultTx?: `0x${string}`;
+}
+export interface SottoHyperEvmJob {
+    id: string;
+    recipient: `0x${string}`;
+    /** USDC (base units) that went into the bridge */
+    amount: string;
+    asset?: SottoHyperEvmAsset;
+    stage: 'submitting' | 'sent' | 'forwarded' | 'refunded' | 'failed' | string;
+    vaultTx?: `0x${string}`;
+    error?: string;
+    createdAt: number;
+    updatedAt: number;
 }
 /** every method: params and result */
 export interface SottoMethods {
@@ -331,6 +456,7 @@ export interface SottoMethods {
             token: `0x${string}`;
             amount: string;
             kind?: 'withdraw' | 'swap';
+            to?: `0x${string}`;
         };
         result: SottoExitPreview;
     };
@@ -382,10 +508,15 @@ export interface SottoMethods {
         };
         result: true;
     };
+    /**
+     * `account` (here, in sotto_perpsOrder and in sotto_perpsWithdraw): the account the page shows, from sotto_perpsState. The wallet
+     * refuses with -32602, reason ACCOUNT_CHANGED, when another one is in use by then. Only with balances shared; older wallets ignore it
+     */
     sotto_perpsClose: {
         params: {
             coin: string;
             sizeUsd?: number;
+            account?: string;
         };
         result: {
             status: string;
@@ -400,8 +531,23 @@ export interface SottoMethods {
             all: true;
         }) & {
             timing?: 'now' | 'private';
+            account?: string;
         };
         result: SottoJob;
+    };
+    /** a private send of USDC to HyperEVM: the costs first (needs balance sharing; extension 1.0.10+, else 4200) */
+    sotto_hyperEvmQuote: {
+        params: SottoHyperEvmQuoteParams;
+        result: SottoHyperEvmQuote;
+    };
+    /** send a quote: always the approval window; a USDC relayer fee only with allowVisibleFee */
+    sotto_hyperEvmSend: {
+        params: SottoHyperEvmSendParams;
+        result: SottoHyperEvmSendResult;
+    };
+    sotto_hyperEvmJobs: {
+        params: void;
+        result: SottoHyperEvmJob[];
     };
 }
 export type SottoMethod = keyof SottoMethods;
@@ -485,12 +631,20 @@ export declare class SottoConnectClient {
         coin: string;
         oid: number;
     }) => Promise<true>;
-    perpsClose: (p: {
-        coin: string;
-        sizeUsd?: number;
-    }) => Promise<{
+    perpsClose: (p: SottoMethods["sotto_perpsClose"]["params"]) => Promise<{
         status: string;
         avgPx?: string;
     }>;
     perpsWithdraw: (p: SottoMethods["sotto_perpsWithdraw"]["params"]) => Promise<SottoJob>;
+    hyperEvmQuote: (p: SottoHyperEvmQuoteParams) => Promise<SottoHyperEvmQuote>;
+    hyperEvmSend: (p: SottoHyperEvmSendParams) => Promise<SottoHyperEvmSendResult>;
+    hyperEvmJobs: () => Promise<SottoHyperEvmJob[]>;
 }
+/**
+ * Whether the connected wallet can do `cap`: 'yes', 'update' (a wallet from before extension 1.0.10: its state carries
+ * no capabilities, or a method answered 4200), or 'no' (a current wallet that cannot on this network, e.g. a service
+ * is not configured). `state` is sotto_getState's answer; `connectCaps` the capabilities sotto_connect returned, if any.
+ */
+export declare function sottoSupports(cap: SottoCapability, state: Pick<SottoState, 'capabilities'> | null | undefined, connectCaps?: readonly SottoCapability[] | null): 'yes' | 'update' | 'no';
+/** true when an error means "this wallet does not have this method" (an older extension): ask for an update */
+export declare const isSottoUnsupported: (e: unknown) => boolean;

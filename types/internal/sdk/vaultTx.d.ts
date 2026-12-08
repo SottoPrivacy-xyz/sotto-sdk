@@ -9,10 +9,10 @@
  */
 import { type Address } from 'viem';
 import type { MerkleTree } from 'fixed-merkle-tree';
-import { Note } from './note';
-import type { SottoKeys } from './keys';
-import { type HonkArtifacts, type ProofLane } from './prover';
-import type { ProofPriority, VaultProverLike } from './proverRemote';
+import { Note } from './note.js';
+import type { SottoKeys } from './keys.js';
+import { type HonkArtifacts, type ProofLane } from './prover.js';
+import type { ProofPriority, VaultProverLike } from './proverRemote.js';
 export interface VaultExtData {
     recipient: Address;
     extAmount: bigint;

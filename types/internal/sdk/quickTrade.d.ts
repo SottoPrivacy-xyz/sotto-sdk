@@ -28,8 +28,9 @@
  * ever relayed). The ticket privacy rule (minInsertsBeforeProve) is untouched: tickets stay the first choice.
  */
 import { type Address } from 'viem';
-import type { QuoteKey } from './quoteBook';
-import type { OpTimeline } from './timeline';
+import type { QuoteKey } from './quoteBook.js';
+import type { OpTimeline } from './timeline.js';
+import type { SwapLimit } from './vaultWallet.js';
 export type QuickSide = 'buy' | 'sell';
 /** the subset of a prepared swap QuickTrades uses (SottoVaultWallet's Prepared, with submitWith) */
 export interface QuickPrepared {
@@ -48,7 +49,7 @@ export interface QuickPrepared {
     readonly verified?: boolean;
     verify?(): Promise<void>;
     cancel(): void;
-    submitWith(op: OpTimeline): Promise<unknown>;
+    submitWith(op: OpTimeline, limit?: SwapLimit): Promise<unknown>;
 }
 /** what identifies a side's selection (the persisted prepared swap must match it) */
 export interface QuickWant {
@@ -154,6 +155,12 @@ export declare class QuickTrades {
      * or undefined (none ready, another size / share / slippage, or the position changed since it was prepared).
      */
     take(token: Address, side: QuickSide, want: {
+        amount?: bigint;
+        fractionBps?: number;
+        slippageBps?: number;
+    }): QuickPrepared | undefined;
+    /** the ready prepared swap for exactly this trade; it stays in the manager (a quote shows its minimum) */
+    peek(token: Address, side: QuickSide, want: {
         amount?: bigint;
         fractionBps?: number;
         slippageBps?: number;

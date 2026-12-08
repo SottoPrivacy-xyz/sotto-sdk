@@ -1,7 +1,7 @@
 import { type Address, type Hex } from 'viem';
 import { type PrivateKeyAccount } from 'viem/accounts';
-import { SottoKeys } from './keys';
-import { Note } from './note';
+import { SottoKeys } from './keys.js';
+import { Note } from './note.js';
 /**
  * Private bridge between the vault on Elysium and the shared trading pool on HyperEVM, through Relay
  * (docs/BRIDGE.md). Pure helpers: derive one-time transfer parameters from the Sotto seed, predict the one-time

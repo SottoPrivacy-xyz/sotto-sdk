@@ -12,8 +12,8 @@
  * docs/MONTRA.md "Launches quoted in KNTQ / MONTRA".
  */
 import { type Address, type Hex, type PublicClient } from 'viem';
-import { type PoolKey } from './montra';
-import type { Route, RouteExecution } from './uniswap';
+import { type PoolKey } from './montra.js';
+import type { Route, RouteExecution } from './uniswap.js';
 /** Ramses v3 (concentrated liquidity, Uniswap-v3 fork keyed by tick spacing) on Elysium mainnet, verified on-chain */
 export declare const RAMSES: {
     /** SwapRouter: exactInputSingle((tokenIn, tokenOut, int24 tickSpacing, recipient, deadline, amountIn, amountOutMinimum, sqrtPriceLimitX96)), WETH9() = WHYPE */

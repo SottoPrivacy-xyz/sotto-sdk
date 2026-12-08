@@ -1,6 +1,6 @@
 import { type Address, type PublicClient } from 'viem';
-import type { Route, RouteExecution } from '../uniswap';
-import { type V4Launchpad, type V4PoolKey } from './v4';
+import type { Route, RouteExecution } from '../uniswap.js';
+import { type V4Launchpad, type V4PoolKey } from './v4.js';
 export interface PendingLaunchpad {
     id: string;
     name: string;

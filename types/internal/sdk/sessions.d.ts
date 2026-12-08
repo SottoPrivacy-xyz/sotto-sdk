@@ -12,7 +12,7 @@
  * executes the resulting steps with viem using the derived private key.
  */
 import { type Address, type Hex } from 'viem';
-import type { SottoKeys } from './keys';
+import type { SottoKeys } from './keys.js';
 export declare const SESSION_DEFAULTS: {
     /** funded-or-planned sessions the wallet keeps */
     readonly poolSize: 3;

@@ -13,7 +13,7 @@
  * `endpoint` is anything with postMessage + addEventListener('message'): Worker, MessagePort, worker `self`,
  * window. chrome.runtime ports are not structured-clone transports for Uint8Array; use a MessagePort / Worker.
  */
-import { type HonkArtifacts, type HonkProof, type ProofLane } from './prover';
+import { type HonkArtifacts, type HonkProof, type ProofLane } from './prover.js';
 import type { InputMap } from '@noir-lang/noir_js';
 export interface MessageEndpoint {
     postMessage(message: unknown, transfer?: Transferable[]): void;

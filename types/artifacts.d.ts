@@ -4,4 +4,4 @@
  */
 export declare function defaultArtifactsBase(): string;
 /** prover files under your own base URL / directory (pass as `prover` to connect) */
-export declare const artifactFiles: (base: string, threads?: number) => import("./internal/sdk/index").HonkArtifacts;
+export declare const artifactFiles: (base: string, threads?: number) => import("./internal/sdk/index.js").HonkArtifacts;

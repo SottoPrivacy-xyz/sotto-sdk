@@ -13,9 +13,9 @@
  */
 import type { Address } from 'viem';
 import type { PrivateKeyAccount } from 'viem/accounts';
-import type { SottoKeys } from './keys';
-import { HyperliquidClient } from './hyperliquid';
-import { HlTrader, type HlAccountSummary, type PlacedOrder } from './hlTrading';
+import type { SottoKeys } from './keys.js';
+import { HyperliquidClient } from './hyperliquid.js';
+import { HlTrader, type HlAccountSummary, type PlacedOrder } from './hlTrading.js';
 export type RotationMode = 'perSession' | 'perPosition';
 export type DeriveHlAccount = (keys: SottoKeys, index: number) => PrivateKeyAccount;
 export interface HlAccountRecord {

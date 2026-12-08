@@ -16,8 +16,8 @@
  * V4Quoter for v4 legs, MontraRouteQuoter injection for the Ramses leg).
  */
 import { type Address, type Hex, type PublicClient } from 'viem';
-import type { Route, RouteExecution } from '../uniswap';
-import { type V4PoolKey, type V4Launchpad, type LaunchPool } from './v4';
+import type { Route, RouteExecution } from '../uniswap.js';
+import { type V4PoolKey, type V4Launchpad, type LaunchPool } from './v4.js';
 export declare const SWAP_EXACT_IN = 7;
 /** v4 pool between native HYPE and a launch pair asset (leg WHYPE <-> pair asset of route A) */
 export interface V4Bridge {

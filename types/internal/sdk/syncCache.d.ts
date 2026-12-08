@@ -19,10 +19,10 @@
  * The wallet re-checks the cached history against the indexer (overlapping row) and the chain (isKnownRoot) on the
  * first sync after a restart.
  */
-import type { EncryptedStore } from './scheduler';
-import { Note } from './note';
-import type { SottoKeys } from './keys';
-import { VaultTreeCache } from './tree';
+import type { EncryptedStore } from './scheduler.js';
+import { Note } from './note.js';
+import type { SottoKeys } from './keys.js';
+import { VaultTreeCache } from './tree.js';
 export declare const SYNC_CACHE_VERSION = 1;
 export declare const NULL_CHUNK = 1024;
 /** a note of this wallet as stored (hex fields) */

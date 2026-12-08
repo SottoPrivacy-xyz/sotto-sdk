@@ -11,9 +11,9 @@
  *
  * Sniping is risky: most launches go to zero, taxes and anti-snipe fees apply. Use a dedicated bot seed.
  */
-import type { Launch, Sotto } from '@sotto/sdk/node'
-import { connectFromEnv, isMain, runUntil } from './_cli'
-import { currentPrice } from './take-profit-stop-loss'
+import type { Launch, Sotto } from '@sottoprivacy/sdk/node'
+import { connectFromEnv, isMain, runUntil } from './_cli.js'
+import { currentPrice } from './take-profit-stop-loss.js'
 
 export interface SniperConfig {
   /** HYPE per launch */

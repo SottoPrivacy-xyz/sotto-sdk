@@ -6,9 +6,9 @@
  *
  *   npx tsx perps-bot.ts BTC long 200 3 --tp 4 --sl -2 --hold 30m [--fund 500]
  */
-import type { Sotto } from '@sotto/sdk/node'
-import { connectFromEnv, isMain } from './_cli'
-import { parseDuration } from './dca'
+import type { Sotto } from '@sottoprivacy/sdk/node'
+import { connectFromEnv, isMain } from './_cli.js'
+import { parseDuration } from './dca.js'
 
 export interface PerpsBotConfig {
   coin: string
@@ -68,5 +68,5 @@ if (isMain(import.meta.url)) {
     holdMs: parseDuration(f('hold') ?? '30m'), ...(f('fund') ? { fundUsdc: f('fund') } : {}),
   })
   console.log('done; the return runs on a private delay in the background (keep the bot running or run it again later)')
-  sotto.close()
+  await sotto.close()
 }

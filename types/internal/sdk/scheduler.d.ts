@@ -1,11 +1,20 @@
-import type { SottoKeys } from './keys';
+import type { SottoKeys } from './keys.js';
 /** minimal async key-value store (chrome.storage, localStorage, IndexedDB wrappers, memory) */
 export interface KVStore {
     get(key: string): Promise<string | null>;
     set(key: string, value: string): Promise<void>;
     delete(key: string): Promise<void>;
+    /**
+     * a name for the place where the values are: the same for every object that reads and writes the same values, another one for
+     * every other place. A store that does not answer then holds up only its own place. Without it, all nameless stores of an
+     * account count as one place
+     */
+    readonly id?: string;
+    /** resolves once everything set so far survives a crash (absent: `set` itself is durable) */
+    flush?(): void | Promise<void>;
 }
 export declare class MemoryStore implements KVStore {
+    readonly id: string;
     private m;
     get(k: string): Promise<string | null>;
     set(k: string, v: string): Promise<void>;
@@ -32,7 +41,12 @@ export declare class EncryptedStore implements KVStore {
     private readonly inner;
     private readonly key;
     private readonly ns;
-    constructor(inner: KVStore, keys: SottoKeys);
+    constructor(inner: KVStore, keys: Pick<SottoKeys, 'viewingKey'>);
+    /** a name for the account that tells nothing about it */
+    get scope(): string;
+    get id(): string | undefined;
+    flush(): Promise<void>;
+    /** throws VALUE_DAMAGED when there is a value that cannot be decrypted (the store itself is fine) */
     get(k: string): Promise<string | null>;
     set(k: string, v: string): Promise<void>;
     delete(k: string): Promise<void>;
@@ -73,15 +87,23 @@ export interface ScheduledItem {
     attempts: number;
     hash?: string;
     error?: string;
+    /** what was handed to a relayer for this item and may still land (public fingerprints): the next try excludes it */
+    relayed?: {
+        nullifiers: `0x${string}`[];
+        commitments: `0x${string}`[];
+    }[];
     /** free-form data for custom executors (no secrets: it is stored, encrypted, on the device) */
     meta?: Record<string, string | number | boolean>;
 }
-export type Executor = (item: ScheduledItem) => Promise<string | void>;
+/** `save` stores the item as it is now (an executor puts `relayed` on record before it hands anything over) */
+export type Executor = (item: ScheduledItem, save?: () => Promise<void>) => Promise<string | void>;
 export declare class PrivacyQueue {
     readonly store: KVStore;
+    private readonly lock;
     constructor(store?: KVStore);
     list(): Promise<ScheduledItem[]>;
-    private save;
+    /** one change of the queue under its lock; `fn` cannot wait for anything */
+    private change;
     add(items: Omit<ScheduledItem, 'id' | 'createdAt' | 'status' | 'attempts'>[]): Promise<ScheduledItem[]>;
     /** cancel one item (by id) or every waiting part of a request (by group). Returns how many were cancelled. */
     cancel(idOrGroup: string): Promise<number>;
@@ -93,4 +115,5 @@ export declare class PrivacyQueue {
      * Items whose kind has no executor stay scheduled.
      */
     runDue(executors: Record<string, Executor>, now?: number): Promise<ScheduledItem[]>;
+    private runOne;
 }

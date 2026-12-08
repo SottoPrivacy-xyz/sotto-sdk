@@ -5,8 +5,8 @@
  *
  *   SOTTO_KEYSTORE=bot.json SOTTO_KEYSTORE_PASSWORD=… npx tsx dca.ts 0xTOKEN 0.05 6h 28 [maxPrice]
  */
-import type { Sotto } from '@sotto/sdk/node'
-import { connectFromEnv, isMain, runUntil } from './_cli'
+import type { Sotto } from '@sottoprivacy/sdk/node'
+import { connectFromEnv, isMain, runUntil } from './_cli.js'
 
 export interface DcaConfig {
   token: string

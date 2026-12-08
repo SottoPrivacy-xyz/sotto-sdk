@@ -15,7 +15,7 @@
  * adapter enforces the wallet's minOut on chain: an inflated quote can only make the swap revert.
  */
 import { type Address } from 'viem';
-import type { RouteExecution } from './uniswap';
+import type { RouteExecution } from './uniswap.js';
 export declare class RouteCheckError extends Error {
     readonly code = "ROUTE_RECIPIENT";
     constructor(message: string);

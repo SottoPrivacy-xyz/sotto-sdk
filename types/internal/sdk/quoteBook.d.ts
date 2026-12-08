@@ -22,7 +22,7 @@
  * click would reveal to the same servers anyway, just earlier and repeatedly. Watch only what the user is looking at.
  */
 import { type Address } from 'viem';
-import type { Route, RouteExecution } from './uniswap';
+import type { Route, RouteExecution } from './uniswap.js';
 export type QuoteAdapterKind = 'swap' | 'ticket';
 export interface QuoteKey {
     tokenIn: Address;

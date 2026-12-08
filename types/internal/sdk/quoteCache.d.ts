@@ -13,7 +13,7 @@
  * Privacy: nothing new is sent anywhere; fewer identical requests go to the same servers.
  */
 import type { Transport } from 'viem';
-import type { Route } from './uniswap';
+import type { Route } from './uniswap.js';
 /** how long venue discovery answers (launch recognition, pool existence) are remembered */
 export declare const DISCOVERY_TTL_MS: number;
 /** the same route with a new output (build / requote carried over), or null when there is none */
@@ -38,6 +38,8 @@ export declare function quoteTransport(inner: Transport, o?: {
     ttlMs?: number;
     max?: number;
 }): Transport;
+/** a quote service without a complete answer after this time is left out */
+export declare const QUOTE_MS = 10000;
 /**
  * A fetch whose identical GETs (same URL, no body) share one response while in flight and for `ttlMs` (default 1 s)
  * after it; each caller gets its own clone. Other requests pass through.

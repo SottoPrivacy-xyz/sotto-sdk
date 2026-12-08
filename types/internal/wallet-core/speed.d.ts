@@ -8,7 +8,7 @@
  * retry (`retryReason`: a relayer refusal text, which carries no user data, or a local reason). Never an amount, a
  * note, a key or an address.
  */
-import { type Address } from 'viem';
+import { type Address, type Hex } from 'viem';
 /** the relayer's own stage timings (SDK RelayerTimings) */
 export interface WireRelayerTimings {
     checkMs?: number;
@@ -51,6 +51,11 @@ export declare const wireReason: (v: unknown) => string | undefined;
 /** per-call options of the timed actions: receives every mark of THIS action */
 export interface ActOptions {
     onMark?: (m: ActionMark) => void;
+    /** inside this process only (never sent to a page): what this action hands to the relayer, right before each submission */
+    onRelay?: (e: {
+        nullifiers: Hex[];
+        quotedOut?: bigint;
+    }) => void;
 }
 /** relayer timings: finite numbers only */
 export declare function wireTimings(t: unknown): WireRelayerTimings | undefined;

@@ -1,7 +1,7 @@
 import { type Address, type PublicClient } from 'viem';
-import type { Route } from '../uniswap';
-import { type LaunchPool, type V4Launchpad } from './v4';
-import { type PendingLaunchpad } from './pendingLaunchpads';
+import type { Route } from '../uniswap.js';
+import { type LaunchPool, type V4Launchpad } from './v4.js';
+import { type PendingLaunchpad } from './pendingLaunchpads.js';
 /**
  * Ascend (AscendLaunchpadV5): every coin trades in its own v4 pool whose hook is the launchpad, dynamic fee
  * (0x800000) charged by the hook in the pair asset, tick spacing 200. Pairs: WHYPE (most launches), KNTQ, USDC.
@@ -53,5 +53,5 @@ export declare function launchpadVenueRoutes(opts: {
     adapters?: readonly Address[];
     pending?: readonly PendingLaunchpad[];
 }): Promise<Route[]>;
-export * from './v4';
-export * from './pendingLaunchpads';
+export * from './v4.js';
+export * from './pendingLaunchpads.js';

@@ -6,9 +6,9 @@
  *
  *   npx tsx withdraw-in-waves.ts USDC 2500 5 6h
  */
-import type { Sotto } from '@sotto/sdk/node'
-import { connectFromEnv, isMain, runUntil } from './_cli'
-import { parseDuration } from './dca'
+import type { Sotto } from '@sottoprivacy/sdk/node'
+import { connectFromEnv, isMain, runUntil } from './_cli.js'
+import { parseDuration } from './dca.js'
 
 export interface WavesConfig {
   token: string

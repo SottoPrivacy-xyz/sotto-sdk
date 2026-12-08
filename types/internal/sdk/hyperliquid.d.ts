@@ -18,7 +18,7 @@
  */
 import { type Address, type Hex } from 'viem';
 import { type PrivateKeyAccount } from 'viem/accounts';
-import { SottoKeys } from './keys';
+import { SottoKeys } from './keys.js';
 export declare const HL_API: {
     readonly mainnet: "https://api.hyperliquid.xyz";
     readonly testnet: "https://api.hyperliquid-testnet.xyz";

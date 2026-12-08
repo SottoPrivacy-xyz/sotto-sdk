@@ -19,9 +19,9 @@
  * buildVaultTransaction; after the Noir/UltraHonk merge only that call (and the Proof type) changes.
  */
 import { type Address, type Hex } from 'viem';
-import type { SottoKeys } from './keys';
-import { Note } from './note';
-import { type VaultExtData, type VaultProofArgs } from './vaultTx';
+import type { SottoKeys } from './keys.js';
+import { Note } from './note.js';
+import { type VaultExtData, type VaultProofArgs } from './vaultTx.js';
 /** Standard buy sizes in WHYPE wei: 0.1, 0.5, 1, 5. Few sizes = big anonymity sets per size. */
 export declare const TICKET_SIZES: readonly [bigint, bigint, bigint, bigint];
 /** Default number of ready buy tickets per size (bounded by balance, see planTicketInventory) */

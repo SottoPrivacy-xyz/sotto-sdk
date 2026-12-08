@@ -5,9 +5,18 @@
  * Keys never leave the process: proofs are made here, the relayer only receives finished proofs. See docs /docs/sdk.
  */
 import { type Address, type Hex, type PublicClient } from 'viem';
-import type { ActionResult, Amount, Balance, Quote, SottoEvents, Timing, TokenRef, WithdrawResult } from './types';
-import { OrderEngine, type OrderEngineOptions, type OrderSpec } from './internal/wallet-core/orders';
-import { type Launch } from './internal/sdk/index';
+import type { ActionResult, Amount, Balance, Quote, SottoEvents, Timing, TokenRef, WithdrawResult } from './types.js';
+import { OrderEngine, type OrderEngineOptions, type OrderSpec } from './internal/wallet-core/orders.js';
+import { type Launch, type SendOptions, type SpendFingerprints, type SpendOutcome } from './internal/sdk/index.js';
+import { checkRecipient } from './recipient.js';
+import { type Listener } from './events.js';
+import { BuilderApi, type BuilderOptions, type Relayed } from './builder.js';
+import { InvoicesApi } from './invoices.js';
+import { PaymentsApi, type IncomingDeps } from './payments.js';
+import { PayoutsApi } from './payouts.js';
+import { type IncomingKeys } from './incomingKeys.js';
+import type { PaymentRequest } from './paymentRequest.js';
+export { checkRecipient };
 type Mark = {
     op: string;
     mark: string;
@@ -27,7 +36,9 @@ type Timed = {
     retryReason?: string;
 };
 type ActO = {
+    since?: number;
     onMark?: (m: Mark) => void;
+    onRelay?: (e: Relayed) => void;
 };
 /** the private wallet the client drives (wallet-core VaultWalletAdapter) */
 export interface WalletLike {
@@ -50,7 +61,7 @@ export interface WalletLike {
         route: string;
         amountIn: bigint;
     }>;
-    sendTimed(token: Address, to: string, amount: bigint, o?: ActO): Promise<{
+    sendTimed(token: Address, to: string, amount: bigint, o?: ActO & SendOptions): Promise<{
         hash: Hex;
     } & Timed>;
     unshieldTimed(token: Address, amount: bigint, to: Address | undefined, gasDrop?: boolean, o?: ActO): Promise<{
@@ -135,6 +146,10 @@ export interface WalletLike {
     cancelPrepared(id: string): boolean;
     cancelAllPrepared?(): void;
     onMark(fn: (m: Mark) => void): () => void;
+    /** every action awaits `beforeRelay` before each hand-over (the order engine relies on it) */
+    readonly recordsHandover?: boolean;
+    /** asked right before anything is handed to the relayer; throwing calls that submission off */
+    relayGate?: () => void;
     unshield(token: Address, amount: bigint, to: Address | undefined, gasDrop?: boolean): Promise<Hex>;
 }
 /** the SDK vault wallet underneath (fresh addresses, deposits) */
@@ -160,6 +175,10 @@ export interface CoreLike {
         index: number;
         address: Address;
     }[]>;
+    /** what became of a submitted transaction, from receipts of the client's own RPC (payouts, settlements, pay) */
+    spendOutcome?(a: SpendFingerprints & {
+        hash?: Hex;
+    }): Promise<SpendOutcome>;
     /** the wallet's own encrypted history (order reconciliation, fresh indexes) */
     localHistory?(): Promise<{
         time: number;
@@ -189,7 +208,9 @@ export interface PerpsLike {
         costs: Record<string, string>;
         expiresAt: number;
     }>;
-    fund(quoteId: string): Promise<unknown>;
+    fund(quoteId: string, o?: {
+        since?: number;
+    }): Promise<unknown>;
     order(r: Record<string, unknown>): Promise<unknown>;
     cancel(coin: string, oid: number): Promise<unknown>;
     cancelAll(): Promise<unknown>;
@@ -203,15 +224,45 @@ export interface PerpsLike {
         timing?: 'now' | 'private';
     }): Promise<unknown>;
     tick(): Promise<void>;
+    recover?(o?: {
+        gapLimit?: number;
+    }): Promise<{
+        added: {
+            index: number;
+            address: Address;
+            state: string;
+        }[];
+        reopened: {
+            index: number;
+            address: Address;
+        }[];
+        returning?: {
+            index: number;
+            address: Address;
+        }[];
+    }>;
+    /** Hyperliquid spot on the same one-time account (wallet-core perps.ts) */
+    spotMarkets?(o?: {
+        minVolume?: number;
+        all?: boolean;
+    }): Promise<unknown[]>;
+    spotState?(): Promise<unknown>;
+    spotOrder?(r: Record<string, unknown>): Promise<unknown>;
 }
 export interface HyperEvmLike {
-    quote(amountUsdc: string, recipient: Address): Promise<{
+    quote(amountUsdc: string, recipient: Address, o?: {
+        asset?: 'USDC' | 'HYPE';
+    }): Promise<{
         id: string;
         costs: Record<string, string>;
         feeVisible?: boolean;
+        asset?: string;
     }>;
+    /** payout assets it can quote now */
+    assets?(): string[];
     send(quoteId: string, o?: {
         allowVisibleFee?: boolean;
+        since?: number;
     }): Promise<unknown>;
     jobs(): Promise<unknown[]>;
 }
@@ -232,6 +283,20 @@ export interface Backend {
         set(k: string, v: string): Promise<void>;
         delete(k: string): Promise<void>;
     };
+    /** resolves once everything written to the store survives a crash (absent: `set` itself is durable) */
+    flush?: () => void | Promise<void>;
+    /** take the store for this client alone; rejects when another client of the account uses it */
+    lock?: () => Promise<void>;
+    /** throws when the store was taken away from this client (another tab) */
+    checkLock?: () => void;
+    /** let the next client have the store: called when nothing of this one is under way any more */
+    unlock?: () => void;
+    /** false: other tabs cannot be kept out of the store (no Web Locks), so payouts and settlements refuse */
+    exclusive?: boolean;
+    /** what received payments are read with (absent: payments and invoices are not available) */
+    incoming?: () => Pick<IncomingDeps, 'keys' | 'vault' | 'tokens' | 'client' | 'indexer'>;
+    /** the view-only keys for `watchPayments` */
+    incomingKeys?: () => IncomingKeys;
     privateAddress: string;
     /** `sotto:<address>`, with `?pk=<ML-KEM key>` when `withKey` */
     paymentLink?: (withKey: boolean) => string;
@@ -259,12 +324,6 @@ export interface AuditorKeys {
     /** 64-byte ML-KEM-768 KeyGen seed: the post-quantum half of the notes others sent to the wallet */
     pqKeySeed: Hex;
 }
-/**
- * A recipient string checked locally before anything is proved: a `sotto1…` address (198 characters), a `sotto:`
- * payment link (its key is checked against the address hash) or an @name (resolved by the wallet). Errors are
- * SottoErrors with a clear message; an old 134-character address is refused.
- */
-export declare function checkRecipient(to: unknown): string;
 export interface RetryOptions {
     /** total attempts for an action that failed BEFORE it was submitted (default 2) */
     attempts?: number;
@@ -277,14 +336,21 @@ export interface SottoOptions {
     slippageBps?: number;
     /** order engine tuning (jitter, sizes...) */
     orders?: Partial<Pick<OrderEngineOptions, 'jitterMs' | 'scheduleJitter' | 'sizeJitter' | 'maxFailures' | 'priceIntervalMs'>>;
+    /**
+     * your app's own fee on swaps, buys and sells, ON TOP of Sotto's fees: `{ address: 'sotto1…', feeBps: 20 }` = 0.2 %, at
+     * most 100 bps. It is added up locally and paid to you as private payments (see `sotto.builder`). It is collected by
+     * your app's code, not enforced by a contract, and you must show it to your users (`quote().builderFee`)
+     */
+    builder?: BuilderOptions;
     now?: () => number;
+    /** @internal tests: pauses before each look at the chain after a lost answer */
+    outcomeWaitMs?: readonly number[];
 }
-type Listener<K extends keyof SottoEvents> = (e: SottoEvents[K]) => void;
 declare const INSPECT: unique symbol;
 export declare class Sotto {
     #private;
     /** connect with a seed, a private key or a signer (see ConnectOptions) */
-    static connect: (o: import('./connect').ConnectOptions) => Promise<Sotto>;
+    static connect: (o: import('./connect.js').ConnectOptions) => Promise<Sotto>;
     /**
      * your private (shielded) address: `sotto1` + note key + x25519 key + SHA3-256 of your ML-KEM-768 key, 198
      * characters. Give it to people who pay you privately; `paymentLink({ withKey: true })` also carries the key.
@@ -293,12 +359,21 @@ export declare class Sotto {
     /** the public EVM address of the key you connected with (deposits come from it); undefined for some signers */
     readonly publicAddress?: Address;
     readonly perps: PerpsApi;
+    /** Hyperliquid spot (buy / sell tokens) on the perps session's one-time account */
+    readonly spot: SpotApi;
     readonly hyperevm: HyperEvmApi;
     readonly launches: LaunchApi;
     readonly prepare: PrepareApi;
     readonly quick: QuickApi;
     readonly tickets: TicketApi;
-    private readonly listeners;
+    /** private payments others sent to this address: `payments.start()`, `on('payment')`, `payments.list()` */
+    readonly payments: PaymentsApi;
+    /** ask for an exact amount and learn when it was paid: `invoices.create()`, `on('invoice')` */
+    readonly invoices: InvoicesApi;
+    /** many private payments that survive crashes and are never sent twice */
+    readonly payouts: PayoutsApi;
+    /** the app's own fee (`Sotto.connect({ builder })`): what is owed and its settlement */
+    readonly builder: BuilderApi;
     private readonly decimalsCache;
     private ordersEngine?;
     private bg?;
@@ -313,7 +388,7 @@ export declare class Sotto {
         address: string;
     };
     /** subscribe; returns the unsubscribe function */
-    on<K extends keyof SottoEvents>(event: K, fn: Listener<K>): () => void;
+    on<K extends keyof SottoEvents>(event: K, fn: Listener<SottoEvents[K]>): () => void;
     /** @internal */
     emit<K extends keyof SottoEvents>(event: K, e: SottoEvents[K]): void;
     /** a token reference → its address ('HYPE' and 'WHYPE' are the vault's WHYPE) */
@@ -329,22 +404,45 @@ export declare class Sotto {
     ready(): Promise<void>;
     /**
      * Keep the fast paths warm in the background: relayer keep-alive, the ticket stock for quick buys / sells, perps
-     * jobs (fundings, returns). Bots call this once; `close()` stops it.
+     * jobs (fundings, returns), and the settlement of the builder fee. Bots call this once; `close()` stops it.
      */
     startBackground(o?: {
         warmMs?: number;
         ticketsMs?: number;
         perpsMs?: number;
+        builderMs?: number;
     }): void;
-    /** stop background work, the order engine and prepared transactions */
-    close(): void;
-    /** @internal run one action: typed errors; retried only when it never reached the relayer */
-    act<R>(fn: (o: ActO) => Promise<R>): Promise<R>;
+    /**
+     * Stop background work, the order engine, watching, payouts and prepared transactions. At once: nothing new starts and
+     * nothing more is submitted (a payment that is still being proved is called off). The promise resolves when what was
+     * already handed to the relayer has its result on record; only then can another client use the store, so
+     * `await sotto.close()` before you connect again. It takes at most `waitMs` (default 30 seconds), also when a relayer
+     * never answers: what is still open then is on record as handed over, and the next client looks it up before it sends
+     * anything (payouts, pay(link), the builder fee). A 'payment' or 'invoice' event whose handler is running right now comes
+     * again in the next client. A closed client stays closed.
+     */
+    close(o?: {
+        waitMs?: number;
+    }): Promise<void>;
+    /**
+     * The way out when every action fails with "the record of open transactions on this device is damaged". Starts a new record.
+     * The old one knew which earlier payments may still go through, so FIRST check which of your last payments arrived, and how
+     * they left the balance: one that is still open can go through next to a new one. True: there is a new record. False: the
+     * record was fine, and nothing was changed.
+     */
+    resetOpenRecord(o: {
+        earlierPaymentsChecked: true;
+    }): Promise<boolean>;
+    /** @internal run one action: typed errors; retried only when it never reached the relayer. `since`: when the user called */
+    act<R>(fn: (o: ActO) => Promise<R>, since?: number): Promise<R>;
+    /** no builder-fee settlement goes out while a user's action runs */
+    private busy;
+    private actNow;
     private result;
     /** private balances (only this wallet can see them) */
     balances(): Promise<Balance[]>;
     balance(t: TokenRef): Promise<bigint>;
-    /** best route for a private swap of `amount` of `from` (after the 0.3 % swap fee) */
+    /** best route for a private swap of `amount` of `from` (after the 0.3 % swap fee); `builderFee` = the app's own fee on top */
     quote(from: TokenRef, to: TokenRef, amount: Amount): Promise<Quote>;
     /** relayer fee of one action, in `token` base units */
     fee(t: TokenRef, kind: 'transfer' | 'withdraw' | 'withdraw_gas' | 'swap'): Promise<bigint>;
@@ -362,10 +460,30 @@ export declare class Sotto {
     /**
      * Send privately: amount, token and both parties stay hidden. `to` is a `sotto1…` address (the recipient's ML-KEM
      * key comes from the key directory, checked against the address), a `sotto:` payment link (its key is used
-     * directly, also checked) or an @name (needs the post-quantum name registry: NAME_UNAVAILABLE until it is
-     * deployed, never a weaker fallback). The note to the recipient is hybrid X25519 + ML-KEM-768.
+     * directly, also checked) or an @name from the on-chain name registry (NAME_UNAVAILABLE when nobody registered it or
+     * it has no post-quantum key yet; never a weaker fallback). The note to the recipient is hybrid X25519 + ML-KEM-768.
+     *
+     * One call pays at most once, whatever the relayer does. After RELAYER_REFUSED or OUTCOME_UNKNOWN the relayer may still
+     * have the payment and send it later. The same send() again (recipient, token, exact amount) excludes it, or fails once with
+     * ALREADY_PAID when it landed. That also holds after a crash, but only with the same persistent store. Any other send() is a
+     * new payment. `payouts` and `pay(link)` know a payment by its id or link instead of its amount.
      */
     send(to: string, t: TokenRef, amount: Amount): Promise<ActionResult>;
+    /**
+     * Pay a payment request (`inv.link` of an invoice): exactly its token and amount, privately. It is paid ONCE: calling
+     * it again for the same link (a second click, a retry, after a restart with a persistent store) does not pay again but
+     * fails with ALREADY_PAID and the hash of the payment. OUTCOME_UNKNOWN: it may still land. Call pay() again at any time: it
+     * looks first (ALREADY_PAID when it landed) and then goes on with the same payment, so that at most one transaction of it
+     * can land. After ANY error try again with pay(), never with send(): a relayer that refused the payment still has it.
+     * `again: true` pays once more, but only a link that was known as paid before the call; until then it changes nothing.
+     * Without a persistent
+     * store (or in a browser without Web Locks, with the link open in two tabs) that is not remembered. Show the user `parsePaymentRequest(link)` before you call this.
+     */
+    pay(link: string, o?: {
+        again?: boolean;
+    }): Promise<ActionResult & {
+        request: PaymentRequest;
+    }>;
     /**
      * `sotto:<address>`, or with `withKey` `sotto:<address>?pk=<your ML-KEM-768 public key, base64url>` (about 1,790
      * characters): a sender with the key-carrying link needs no key directory. The link holds public keys only.
@@ -388,8 +506,22 @@ export declare class Sotto {
      */
     exportAuditorKeys(): AuditorKeys;
     /**
+     * SENSITIVE. View-only keys for a server that must see incoming payments and cannot spend: `watchPayments({ keys })`.
+     * They hold the address, the x25519 viewing key and the ML-KEM key seed; no spending key and no self-note key. Whoever
+     * has them sees every payment OTHERS send to this address (amount, token, time), past and future. Your own notes (change,
+     * deposits, swap results) made since 2026-12-03 are encrypted with another key and stay hidden; OLDER own notes were
+     * encrypted to the viewing key and can be read with it, so for an account used before that day these keys also reveal
+     * its balances and trades of that time. Recommended: a fresh account for a shop server (another `accountIndex`, or a new
+     * seed). Also: the device store of a wallet is encrypted with a key made from the viewing key, so never put the wallet's
+     * own store file where these keys are. `watchPayments` does not report payments in the note format from before 2026-12-03.
+     * `JSON.stringify(keys)` is the form to store; console.log hides them.
+     */
+    exportIncomingKeys(): IncomingKeys;
+    /**
      * Swap inside the private balance (in -> out, the result lands back in it). The trade itself is public on the venue
      * ("the Sotto adapter swapped X for Y"); who traded is not. WHYPE buys of a standard size use a pre-proved ticket.
+     * While an earlier swap of the same pair may still go through, one within 3 % of its amount counts as the same swap (also
+     * buy() and sell()): it excludes the earlier one, or fails once with ALREADY_PAID when that one landed.
      */
     swap(p: {
         from: TokenRef;
@@ -417,10 +549,14 @@ export declare class Sotto {
         slippage?: number;
         slippageBps?: number;
     }): Promise<ActionResult>;
+    /** the most a sale of this share can spend (the bound of the builder fee when USDC itself is sold) */
+    private shareOf;
     /**
      * Withdraw to a public address. PUBLIC on chain: token, amount and recipient. By default it goes to a FRESH
      * one-time address of your seed and the relayer drops a little HYPE there for gas (`gasDrop`), so the recipient is
      * not one of your known addresses. Amounts are rounded under the privacy policy (see `exitPreview`).
+     * While an earlier withdrawal to the same recipient (or to any fresh address) may still go through, one within 3 % of its
+     * amount counts as the same: it excludes the earlier one, or fails once with ALREADY_PAID when that one landed.
      */
     withdraw(p: {
         token: TokenRef;
@@ -472,7 +608,8 @@ export declare class Sotto {
     /**
      * The client-side order engine (limit, TP / SL / trailing, DCA, TWAP, snipe, withdraw in waves). Levels and
      * schedules stay in this process's encrypted store; each part is submitted as an ordinary private action after a
-     * random delay. Call `orders.start()` to run it (orders only execute while this process runs).
+     * random delay. Call `orders.start()` to run it (orders only execute while this process runs). Every open tab may run it:
+     * one of them at a time, so each part goes out once. A browser page without Web Locks (not served over https) is refused.
      */
     get orders(): OrderEngine;
     /** create an order with amounts given as Amount (strings in whole tokens or bigints) */
@@ -614,30 +751,98 @@ export declare class PerpsApi {
     endSession(o?: {
         timing?: 'now' | 'private';
     }): Promise<unknown>;
+    /**
+     * Find this seed's one-time accounts on Hyperliquid and put them back into the store: after restoring a seed without its
+     * store, or when an account is missing. `reopened`: accounts of ended sessions that still hold something; `returning`: those
+     * whose USDC is on its way. Then `status()` shows the account and `endSession()` brings its USDC back. The Sotto proxy sees all
+     * accounts of the seed together: call it only when the user asks. It does not find a funding that has not reached Hyperliquid:
+     * what that needs is only in the store. With many accounts it takes minutes; after an error a new call goes on where it
+     * stopped. `gapLimit` (default 5): stop after so many unused accounts in a row
+     */
+    recover(o?: {
+        gapLimit?: number;
+    }): Promise<{
+        added: {
+            index: number;
+            address: Address;
+            state: string;
+        }[];
+        reopened: {
+            index: number;
+            address: Address;
+        }[];
+        returning?: {
+            index: number;
+            address: Address;
+        }[];
+    }>;
     /** advance money jobs (fundings, returns); startBackground() runs it every 15 s */
     tick(): Promise<void>;
 }
-/** private sends to HyperEVM (USDC), out of the vault through a one-time forwarder */
+/**
+ * Hyperliquid spot on the perps session's one-time account: fund it with `perps.fund` (the same fresh account and the
+ * same USDC), then buy and sell spot tokens; `perps.return` / `perps.endSession` bring the USDC back (sell the tokens
+ * first). A buy moves the USDC it needs from the perps balance to the spot balance itself. Public on Hyperliquid like
+ * any trade of that account; nothing links the account to your wallet.
+ */
+export declare class SpotApi {
+    private readonly s;
+    constructor(s: Sotto);
+    private run;
+    /** spot markets (coin id like '@107', name like 'HYPE/USDC', price, 24 h volume) */
+    markets(o?: {
+        minVolume?: number;
+        all?: boolean;
+    }): Promise<unknown[]>;
+    /** the account's spot balances (USDC and tokens, with their USD value), open spot orders and funding state */
+    state(): Promise<unknown>;
+    /** buy `size` USD of a spot token (market by default; `type: 'limit'` with `price`) */
+    buy(o: {
+        coin: string;
+        size: string;
+        type?: 'market' | 'limit';
+        price?: string;
+        slippage?: number;
+    }): Promise<unknown>;
+    /** sell `size` tokens (or `sizeIn: 'usd'` worth); never more than the free balance */
+    sell(o: {
+        coin: string;
+        size: string;
+        sizeIn?: 'usd' | 'coin';
+        type?: 'market' | 'limit';
+        price?: string;
+        slippage?: number;
+    }): Promise<unknown>;
+    private order;
+}
+/** private sends to HyperEVM (USDC, or native HYPE for the USDC), out of the vault through a one-time forwarder */
 export declare class HyperEvmApi {
     private readonly s;
     constructor(s: Sotto);
     private svc;
+    /** payout assets available now ('USDC', and 'HYPE' when the Hyperliquid service is set) */
+    assets(): string[];
+    /** costs of sending `amount` USDC; `asset: 'HYPE'` = the recipient gets native HYPE (Relay converts at its live price) */
     quote(p: {
         to: Address;
         amount: string;
+        asset?: 'USDC' | 'HYPE';
     }): Promise<{
         id: string;
         costs: Record<string, string>;
         feeVisible?: boolean;
+        asset?: string;
     }>;
     /**
-     * send `amount` USDC to `to` on HyperEVM (arrives publicly there; the link to your wallet stays hidden). The relayer
+     * send `amount` USDC to `to` on HyperEVM (arrives publicly there; the link to your wallet stays hidden); with
+     * `asset: 'HYPE'` the recipient gets native HYPE for it (at least 95% of its worth at Hyperliquid's price). The relayer
      * fee comes from private HYPE; without free private HYPE the send is refused (INSUFFICIENT_BALANCE) unless
      * `allowVisibleFee: true` (the fee is then paid in USDC, which makes the token visible in that transaction)
      */
     send(p: {
         to: Address;
         amount: string;
+        asset?: 'USDC' | 'HYPE';
         allowVisibleFee?: boolean;
     }): Promise<unknown>;
     jobs(): Promise<unknown[]>;
@@ -655,7 +860,7 @@ export declare class LaunchApi {
     /** whether a launch can be bought privately now (route with liquidity, adapters allowed) */
     tradable(l: Launch, o?: {
         amountIn?: bigint;
-    }): Promise<import("./internal/sdk/index").LaunchTradability>;
+    }): Promise<import("./internal/sdk/index.js").LaunchTradability>;
     /**
      * Poll new blocks for launches; `onLaunch` gets each once. Returns stop(). Elysium makes ~10 blocks a second, so the
      * default poll of 1 s covers ~10 blocks per read.
@@ -666,4 +871,3 @@ export declare class LaunchApi {
         onError?: (e: unknown) => void;
     }): () => void;
 }
-export {};

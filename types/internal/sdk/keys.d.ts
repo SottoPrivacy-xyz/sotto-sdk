@@ -1,5 +1,5 @@
-import { type NoteKeys } from './encryption';
-import { type PqKeyPair } from './pq';
+import { type NoteKeys } from './encryption.js';
+import { type PqKeyPair } from './pq.js';
 /**
  * Sotto keys, all derived from one 32-byte wallet seed:
  *  - spendingKey: Poseidon-field private key. Needed to spend notes (nullifiers). Never leaves the device.

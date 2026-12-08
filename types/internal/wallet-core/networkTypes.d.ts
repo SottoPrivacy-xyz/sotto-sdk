@@ -1,4 +1,4 @@
-import type { VaultDeployment } from '../sdk/index';
+import type { VaultDeployment } from '../sdk/index.js';
 export interface TokenInfo {
     symbol: string;
     address: `0x${string}`;

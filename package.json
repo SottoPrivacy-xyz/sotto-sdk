@@ -1,10 +1,14 @@
 {
-  "name": "@sotto/sdk",
-  "version": "0.2.0",
+  "name": "@sottoprivacy/sdk",
+  "version": "0.3.0",
   "description": "Private balances, sends, swaps, quick meme trades, withdrawals, Hyperliquid perps from fresh accounts and client-side orders on Elysium. Keys and proofs stay in your process.",
   "type": "module",
-  "license": "UNLICENSED",
+  "license": "MIT",
   "homepage": "https://sottoprivacy.xyz/docs/sdk",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/SottoPrivacy-xyz/sotto-sdk.git"
+  },
   "keywords": [
     "sotto",
     "privacy",
@@ -12,6 +16,8 @@
     "hyperliquid",
     "zk",
     "shielded",
+    "payments",
+    "invoices",
     "trading-bot"
   ],
   "engines": {
@@ -32,17 +38,24 @@
       "types": "./types/node.d.ts",
       "default": "./node/index.js"
     },
+    "./dapp": {
+      "types": "./types/dapp.d.ts",
+      "default": "./dapp/index.js"
+    },
     "./artifacts/*": "./artifacts/*",
     "./package.json": "./package.json"
   },
   "files": [
     "node",
     "browser",
+    "dapp",
     "types",
     "artifacts",
     "examples",
     "README.md",
-    "CHANGELOG.md"
+    "CHANGELOG.md",
+    "LICENSE",
+    "NOTICE.md"
   ],
   "dependencies": {
     "@aztec-foundation/bb.js": "6.0.0",

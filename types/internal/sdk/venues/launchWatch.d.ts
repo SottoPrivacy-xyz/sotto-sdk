@@ -1,5 +1,5 @@
 import { type Address, type Hex, type PublicClient } from 'viem';
-import { type V4PoolKey } from './v4';
+import { type V4PoolKey } from './v4.js';
 /**
  * Launch detection for sniping (pure RPC reads: eth_getLogs + eth_call, no HTTP).
  *

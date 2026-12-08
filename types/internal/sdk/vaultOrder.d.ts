@@ -1,5 +1,5 @@
 import { type Address, type Hex } from 'viem';
-import { type SwapOrder } from './montra';
+import { type SwapOrder } from './montra.js';
 /**
  * VaultSwapAdapter.Order (adapterData of a private vault swap). Same as the pool SwapAdapter's ORDER_ABI plus the
  * leg-2 fields of two-leg orders (montraRoutes.ts); a single-leg order leaves them zero / empty.

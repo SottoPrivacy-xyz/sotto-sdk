@@ -1,4 +1,4 @@
-import { type PqKeyPair } from './pq';
+import { type PqKeyPair } from './pq.js';
 /** bytes before the AEAD ciphertext in every x25519-shaped note: head(32) | nonce(24) */
 export declare const NOTE_HEAD_BYTES = 32;
 export declare const NOTE_NONCE_BYTES = 24;

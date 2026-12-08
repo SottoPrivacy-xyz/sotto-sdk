@@ -14,13 +14,20 @@ export type SottoErrorCode =
  | 'PRICE_CHECK'
 /** the relayer asked for more than the client-side fee cap */
  | 'FEE_TOO_HIGH'
-/** the relayer refused the transaction (simulation failed, cooldown, ban...) */
+/**
+ * the relayer refused the transaction (simulation failed, cooldown, ban...). The relayer may still have it and could send
+ * it later. The same call again excludes it (with the same store); any other call is a new action
+ */
  | 'RELAYER_REFUSED'
 /** relayer / indexer / keeper / Hyperliquid proxy could not be reached */
  | 'SERVICE_UNAVAILABLE'
-/** the wallet is not started / still syncing, or the feature is not available on this network */
+/**
+ * the wallet is not started / still syncing, the feature is not available on this network, the store is in use, damaged,
+ * does not answer or cannot be written (nothing is sent without a record), or the same action was made in another tab or
+ * client at the same time. `retryable` is false when the user has to look first
+ */
  | 'NOT_READY'
-/** a limit of the protocol (perps notional cap, standard funding sizes, deposit caps...) */
+/** a limit (perps notional cap, standard funding sizes, deposit caps, too many transactions that may still go through...) */
  | 'LIMIT'
 /** an exit above the large-exit threshold was queued on chain (24 h delay); the funds are safe */
  | 'EXIT_QUEUED'
@@ -36,8 +43,14 @@ export type SottoErrorCode =
  * ask the recipient to open their wallet once, or for a payment link (it carries the key)
  */
  | 'RECIPIENT_KEY'
-/** @names cannot be paid: the post-quantum name registry is not deployed, or the name has no post-quantum key yet */
- | 'NAME_UNAVAILABLE' | 'UNKNOWN';
+/** an @name cannot be paid: nobody registered it, or it has no post-quantum key yet (its owner must update it once) */
+ | 'NAME_UNAVAILABLE'
+/**
+ * `pay(link)`: this wallet already paid this payment request. Any other action: an earlier call for the same one (except for
+ * send(): within 3 % of the amount) did not end well and went through after all. `hash` is that transaction; nothing was sent
+ * now. Reported once: the same call again is a new action
+ */
+ | 'ALREADY_PAID' | 'UNKNOWN';
 /** codes that are safe to retry when the action never reached the relayer */
 export declare const RETRYABLE: ReadonlySet<SottoErrorCode>;
 /** URLs (an RPC URL often carries its API key) and key=value secrets never travel in an error */
@@ -66,6 +79,8 @@ export declare class SottoError extends Error {
         retryable: boolean;
     };
 }
+/** run a public method: whatever it throws is a (redacted) SottoError */
+export declare function typed<T>(fn: () => Promise<T>): Promise<T>;
 /** turn anything thrown inside the internals into a SottoError (keeps an existing one); never keeps the raw error */
 export declare function toSottoError(e: unknown, o?: {
     hash?: string;

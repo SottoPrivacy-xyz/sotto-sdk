@@ -141,14 +141,25 @@ export interface Order {
     note?: string;
     /** do not retry before this time (after a failure) */
     retryAt?: number;
-    /** a part is being submitted right now (persisted BEFORE the submission: a crash leaves it for reconciliation) */
+    /**
+     * a part is being submitted right now (persisted BEFORE the submission: a crash leaves it for reconciliation).
+     * `recorded`: the executor tells before every hand-over, so without `handed` nothing of this try has left the wallet.
+     * On an order that cancel() / pause() returned it means: a part was already on its way and may still go through
+     */
     inFlight?: {
         at: number;
         reason: string;
         amount: string;
         expect?: string;
         hash?: string;
+        recorded?: true;
+        handed?: true;
     };
+    /**
+     * transactions of the part being worked on that a relayer got and that may still land (public fingerprints). A relayer
+     * that refused one may have kept it: the next try of the part excludes them all, or finds that one of them landed
+     */
+    relayed?: RelayedPart[];
     /** consecutive price checks that met the condition (an order arms only after `confirmSamples` of them) */
     samples?: number;
     /**
@@ -186,7 +197,25 @@ export type ExecMark = {
     mark: string;
     hash?: string;
 };
-export interface ExecOptions {
+/** the public fingerprints of one transaction handed to a relayer (SDK SpendFingerprints) */
+export interface RelayedPart {
+    nullifiers: `0x${string}`[];
+    commitments: `0x${string}`[];
+    /** a ticket: which of its orders it was */
+    order?: `0x${string}`;
+    /** a withdrawal to a one-time address: where it goes (a retry of the same part keeps it) */
+    to?: Address;
+    freshIndex?: number;
+}
+/** how a part is kept from landing twice (SDK RelayOptions): earlier tries to exclude, and a record before each submission */
+export interface ExactlyOnce {
+    conflictWith?: readonly RelayedPart[];
+    /** awaited right before each hand-over; when it throws (the order was cancelled), nothing is handed over */
+    beforeRelay?: (a: RelayedPart) => Promise<void>;
+    /** the same for what the wallet sends to prepare the part (merging its own notes) */
+    mayRelay?: () => Promise<void>;
+}
+export interface ExecOptions extends ExactlyOnce {
     slippageBps: number;
     /** the order's level as a floor of the output (limit / TP / capped DCA / TWAP / snipe) */
     floor?: OutFloor;
@@ -195,6 +224,11 @@ export interface ExecOptions {
 }
 /** what the engine asks the wallet to do (one ordinary private action each) */
 export interface OrderExecutor {
+    /**
+     * every call awaits `beforeRelay` before each hand-over. Only then can cancel() stop a part that is being prepared, and
+     * only then is a part that an interrupted wallet left without a hand-over known to be unsent
+     */
+    readonly recordsHandover?: boolean;
     buy(token: Address, payToken: Address, amount: bigint, o: ExecOptions): Promise<{
         hash: string;
     }>;
@@ -208,7 +242,7 @@ export interface OrderExecutor {
     withdraw(token: Address, amount: bigint, to: Address | 'fresh', o: {
         gasDrop: boolean;
         onMark?: (m: ExecMark) => void;
-    }): Promise<{
+    } & ExactlyOnce): Promise<{
         hash: string;
         to?: Address;
         freshIndex?: number;
@@ -220,6 +254,8 @@ export interface OrderExecutor {
 export interface OrderStore {
     get(key: string): Promise<string | null>;
     set(key: string, value: string): Promise<void>;
+    /** resolves once everything set so far survives a crash (absent: `set` itself is durable) */
+    flush?(): void | Promise<void>;
 }
 export type OrderEvent = {
     type: 'created' | 'cancelled' | 'paused' | 'resumed' | 'done' | 'expired';
@@ -299,11 +335,16 @@ export interface OrderEngineOptions {
         hash: string;
     } | null>;
     /**
-     * cross-context exclusion (several tabs / workers on ONE store): every pass and every change runs inside it, and
-     * re-reads the store first, so two contexts never fire the same part and never overwrite each other's changes.
-     * The site wallet passes a Web Locks (`navigator.locks`) exclusive lock per wallet.
+     * cross-context exclusion (several tabs / workers on ONE store): every pass runs inside it, submissions included, so
+     * two contexts never fire the same part, and a part that a pass finds in flight was interrupted.
+     * The site wallet passes a Web Locks (`navigator.locks`) exclusive lock per wallet, the SDK one per store and account.
      */
     exclusive?: <T>(fn: () => Promise<T>) => Promise<T>;
+    /**
+     * goes with `exclusive`: ANOTHER lock, held only to read, change and write the orders. With it a cancel takes effect
+     * during a pass, from any context; without it every change waits until the pass is over
+     */
+    changes?: <T>(fn: () => Promise<T>) => Promise<T>;
 }
 export declare const ORDER_DEFAULTS: {
     readonly slippageBps: 300;
@@ -324,6 +365,14 @@ export declare const ORDER_DEFAULTS: {
     readonly sizeBackoffMaxMs: 3600000;
     readonly snipeMaxLossBps: 2000;
     readonly maxPeakJumpBps: 2000;
+    /** a price without an answer after this time is given up */
+    readonly priceMs: 15000;
+    /** a pass waits this long for a price; the order is looked at again in the next pass */
+    readonly passWaitMs: 3000;
+    /** price checks at the same time */
+    readonly priceLanes: 4;
+    /** a part that is not handed over after this time is given up (and tried again) */
+    readonly partMs: number;
 };
 /** the decision on a failed submission: did it certainly spend nothing? (then a retry is safe) */
 export declare function outcomeUnknown(e: unknown, seen: {
@@ -370,36 +419,67 @@ export declare class OrderEngine {
     constructor(o: OrderEngineOptions);
     private emit;
     load(): Promise<void>;
-    /** (re)read every order from the store; parts left in flight by a stopped wallet are reconciled, never re-sent */
-    /** the stored orders as a new map (nothing reconciled, nothing assigned) */
+    /** the stored orders as a new map */
     private parseStore;
-    private readStore;
-    /** a change / pass: inside the cross-context lock (re-reading the store first) when there is one */
-    private locked;
+    /** reads and changes of this engine, one after the other */
+    private tail;
+    private queued;
+    private refresh;
     /**
-     * reads see what other contexts wrote: a SNAPSHOT of the store (no reconciliation: a part in flight elsewhere is
-     * not ours to judge), never assigned to the engine's own map, so a read can never swap the orders under a pass or a
-     * change running in the lock
+     * Read the orders, change them, write them: the only way they are written. Nothing in it waits for a network, so a user's
+     * change never waits for a pass. `fn` throws before it changes anything, or not at all
      */
+    private change;
+    /** a change that the user asked for */
+    private byUser;
+    /** what a pass found out about an order, together with what the user did to it meanwhile */
+    private merged;
+    /** store the work of a pass on one order, then tell what happened (also when the store fails) */
+    private commit;
+    /**
+     * Parts left in flight by a wallet that stopped (crash, closed tab); only for who runs the pass, then nobody is sending them.
+     * One that was certainly not handed over goes back to the start. Any other may have landed: looked up, never sent again
+     */
+    private judge;
+    /** nothing of the part was sent: its condition is checked again from the start */
+    private disarm;
+    /** reads see what other contexts wrote: with several of them a snapshot of the store */
     private forRead;
-    private busy;
-    /** record a submitted part */
+    /** an order for the caller. A stopped one says whether a part of it was already on its way */
+    private shown;
+    /** ends the waiting of a pass when the engine is stopped */
+    private readonly waits;
+    /** `p`, or undefined when it takes longer than `ms` or the engine is stopped */
+    private soon;
+    /** prices asked for and not used yet */
+    private readonly asked;
+    /**
+     * A price; null: no route; undefined: no answer yet. A slow one holds up the pass once, for a moment: the answer is used by
+     * the next pass, and one that comes too late never
+     */
+    private askPrice;
+    /** record a submitted part; returns what to tell once it is stored */
     private filled;
     /** a part may have landed: record it as unknown, advance past it and PAUSE the order (the user checks, then resumes) */
     private unknownOutcome;
-    private save;
     /** every order, newest first (copies) */
     list(): Promise<Order[]>;
     get(id: string): Promise<Order | undefined>;
     /** active / paused orders */
     open(): Promise<Order[]>;
     create(spec: OrderSpec): Promise<Order>;
-    private createNow;
-    private mustGet;
+    /** the user stops or continues an order */
+    private setStatus;
+    /**
+     * Takes effect at once, also while a pass runs in this or another context: once it resolves, nothing more of the order is
+     * handed over. A part that was handed over before cannot be taken back: then the returned order has `inFlight` and a `note`,
+     * and the part appears in its `fills` when its outcome is known
+     */
     cancel(id: string): Promise<Order>;
+    /** like cancel(), until resume() */
     pause(id: string): Promise<Order>;
     resume(id: string): Promise<Order>;
-    /** forget finished orders (done / cancelled / failed / expired) */
+    /** forget finished orders (done / cancelled / failed / expired); one whose last part is still on its way stays */
     clearClosed(): Promise<number>;
     /** the next time anything is due (unix ms; Infinity = only price-watched orders / nothing) */
     nextDue(): number;
@@ -430,7 +510,7 @@ export declare class OrderEngine {
      * and keeps watching), undefined when the order has no level.
      */
     private floorFor;
-    /** submit one part of `x`; returns the hash, or undefined (level broken now, retry later, or outcome unknown) */
+    /** submit one part of `x` and store how it ended; returns the hash, or undefined (called off, level broken now, retry later, or outcome unknown) */
     private execute;
     /**
      * Run passes until stop(): every `intervalMs` (default 5 s) or sooner when a slot / delay is due. Extensions also
@@ -464,21 +544,21 @@ export interface OrderWallet {
         minOutPer?: OutFloor;
         onMark?: (m: ExecMark) => void;
         noPreempt?: boolean;
-    }): Promise<{
+    } & ExactlyOnce): Promise<{
         hash: `0x${string}`;
     }>;
     sellFast(token: Address, fractionBps: number, o?: {
         slippageBps?: number;
         onMark?: (m: ExecMark) => void;
         noPreempt?: boolean;
-    }): Promise<{
+    } & ExactlyOnce): Promise<{
         hash: `0x${string}`;
     }>;
     /** `to` undefined: the wallet picks its next fresh one-time address itself (and records it) */
     unshieldTimed(token: Address, amount: bigint, to: Address | undefined, gasDrop?: boolean, o?: {
         onMark?: (m: ExecMark) => void;
         noPreempt?: boolean;
-    }): Promise<{
+    } & ExactlyOnce): Promise<{
         hash: `0x${string}`;
     }>;
     balances(): Promise<{
@@ -491,6 +571,8 @@ export interface OrderWallet {
         address: Address;
         index: number;
     }>;
+    /** see OrderExecutor.recordsHandover (VaultWalletAdapter does) */
+    readonly recordsHandover?: boolean;
 }
 /**
  * Prices from the wallet's own route quotes at a FIXED reference size (`refAmount`, default 0.1 of the pay token;

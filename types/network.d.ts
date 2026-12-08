@@ -1,5 +1,5 @@
 import type { Address } from 'viem';
-import type { Services } from './types';
+import type { Services } from './types.js';
 /** a network the client can run on: chain, contracts, services */
 export interface NetworkPreset {
     chainId: number;

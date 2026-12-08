@@ -13,12 +13,12 @@
  * (no node APIs): pass `artifacts` as URLs (fetched by snarkjs) or bytes.
  */
 import { type Address, type Hex, type PublicClient, type WalletClient } from 'viem';
-import { SottoKeys, type ShieldedAddress } from './keys';
-import { Note } from './note';
-import { type CircuitArtifacts } from './transaction';
-import { IndexerClient, RelayerClient } from './clients';
-import { type Route } from './uniswap';
-import { FeeGuard, type FeeCapOptions } from './relayGuard';
+import { SottoKeys, type ShieldedAddress } from './keys.js';
+import { Note } from './note.js';
+import { type CircuitArtifacts } from './transaction.js';
+import { IndexerClient, RelayerClient } from './clients.js';
+import { type Route } from './uniswap.js';
+import { FeeGuard, type FeeCapOptions } from './relayGuard.js';
 /** Fixed forever: changing it changes every user's keys (the text lives in branding.ts). */
 export declare const SOTTO_SEED_MESSAGE = "Sotto private account v1\n\nSign to unlock your Sotto private balance.\nThis signature is your private key: only sign it on the official Sotto site.";
 /** seed = keccak(SEED_SIG_LABEL ‖ signature), SEED_SIG_LABEL = "<PRODUCT_TAG>/seed/sig/v1" */

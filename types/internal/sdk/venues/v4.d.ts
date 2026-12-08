@@ -1,5 +1,5 @@
 import { type Address, type Hex, type PublicClient } from 'viem';
-import type { Route, RouteExecution } from '../uniswap';
+import type { Route, RouteExecution } from '../uniswap.js';
 /**
  * Uniswap v4 launch pools traded through the Universal Router (command V4_SWAP).
  *

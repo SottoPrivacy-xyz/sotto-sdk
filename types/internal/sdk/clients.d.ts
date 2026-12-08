@@ -9,8 +9,8 @@
  * Runs in browsers, MV3 service workers and node: only `fetch`, no DOM / window / EventSource. Pass `fetch` to route
  * requests through your own transport (an onion service, an OHTTP relay, a proxy); see docs/EXTENSION.md.
  */
-import type { ExtData, ProofArgs } from './transaction';
-import type { VaultExtData, VaultProofArgs } from './vaultTx';
+import type { ExtData, ProofArgs } from './transaction.js';
+import type { VaultExtData, VaultProofArgs } from './vaultTx.js';
 export interface IndexedCommitment {
     index: number;
     commitment: string;
@@ -78,9 +78,21 @@ export interface ClientOptions {
     fetch?: typeof fetch;
     /** extra headers (e.g. an API key of a self-hosted proxy). Never put user data here. */
     headers?: Record<string, string>;
+    /**
+     * a read without a complete answer after this time fails (default: no limit). Not for submissions and the wait for an
+     * inclusion, which have limits of their own
+     */
+    timeoutMs?: number;
+    /**
+     * relayer: a submission without a word that it was sent after this time fails (it may still be sent; default: no limit,
+     * except for calls with limits of their own)
+     */
+    answerMs?: number;
 }
 /** page size of the indexer's /commitments and /nullifiers (fixed by the server) */
 export declare const INDEXER_PAGE = 1000;
+/** `ask`, or the error `late` after `ms`: the body of the answer counts too, and a custom fetch may ignore the signal */
+export declare function bounded<T>(ask: (signal: AbortSignal) => Promise<T>, ms: number, late: string): Promise<T>;
 /** Indexer: serves every commitment, encrypted note and nullifier to everyone. It never learns which are yours. */
 export declare class IndexerClient {
     readonly url: string;
@@ -88,6 +100,7 @@ export declare class IndexerClient {
     private readonly headers;
     /** local copy of each pool's nullifier stream (downloaded once, then incrementally) */
     private nulls;
+    private readonly timeoutMs?;
     constructor(url: string, o?: ClientOptions);
     pools(): Promise<PoolInfo[]>;
     /** every token the indexer has seen (symbol, decimals): look tokens up locally instead of asking an RPC */
@@ -102,6 +115,11 @@ export declare class IndexerClient {
     exits(): Promise<QueuedExit[]>;
     /** all leaves from index `from` on (pages are aligned on the server; rows before `from` are dropped here) */
     commitments(pool: string, from?: number): Promise<IndexedCommitment[]>;
+    /** the leaves from index `from` to the end of its page (pages are aligned on the server); `complete`: more may follow */
+    commitmentsPage(pool: string, from: number): Promise<{
+        rows: IndexedCommitment[];
+        complete: boolean;
+    }>;
     /** all nullifiers spent in `pool` from stream position `from` on */
     nullifiers(pool: string, from?: number): Promise<IndexedNullifier[]>;
     private setOf;
@@ -124,6 +142,8 @@ export declare class IndexerClient {
     resetNullifiers(pool: string): void;
     /** add nullifiers learned elsewhere (the live stream, a receipt): only contiguous rows are taken */
     addNullifiers(pool: string, rows: IndexedNullifier[]): void;
+    /** take back a local mark that came from transaction `tx` (what the indexer served stays) */
+    unmarkSpentLocally(pool: string, nullifiers: string[], tx: string): void;
     /** mark nullifiers as spent locally right after our own transaction (before the indexer has seen it) */
     markSpentLocally(pool: string, nullifiers: string[], block?: number, tx?: string): void;
     /** spent status from the local set only (no network: call syncNullifiers first) */
@@ -135,6 +155,14 @@ export declare class IndexerClient {
         block: number;
         tx: string | null;
     } | null)[]>;
+    /**
+     * The transaction that spent the first spent one of `nullifiers` (as the indexer says: check its receipt), or null when
+     * none is spent. Rows restored from a device cache have no transaction: their page (the same for everyone) is read again.
+     */
+    spentBy(pool: string, nullifiers: string[]): Promise<{
+        nullifier: string;
+        tx: string | null;
+    } | null>;
     /** Meme terminal: a page of New / Trending / Graduated (Montra), with Sotto pool + scanner verdict per token */
     memes(list?: 'new' | 'trending' | 'graduated', page?: number): Promise<any>;
     /** Meme terminal: Montra stats, scanner report, holder distribution (bubble map) and early buyers for a token */
@@ -269,6 +297,8 @@ export declare class RelayerClient {
     private readonly f;
     private readonly headers;
     private table?;
+    private readonly timeoutMs?;
+    private readonly answerMs?;
     constructor(url: string, o?: ClientOptions);
     info(): Promise<{
         relayer: `0x${string}`;
@@ -307,12 +337,16 @@ export declare class RelayerClient {
      * the returned `inclusion()` resolves at inclusion from the same response (no second round trip for a status
      * poll). Errors before the send are thrown exactly like submitVault (HTTP status + JSON body, NOTES_COOLDOWN as
      * RelayerCooldownError). An older relayer answers plain JSON: then `inclusion()` is the long poll `wait()`.
+     * `timeoutMs`: give up when it has not said 'sent' by then (it may still send it); default: no limit.
      */
     submitVaultStream(args: VaultProofArgs, extData: VaultExtData, o?: {
         gasDrop?: boolean;
+        timeoutMs?: number;
     }): Promise<RelayerSubmitted>;
     /** submitTicket with a streamed answer (see submitVaultStream) */
-    submitTicketStream(args: VaultProofArgs, extData: VaultExtData, order: unknown, signature: `0x${string}`): Promise<RelayerSubmitted>;
+    submitTicketStream(args: VaultProofArgs, extData: VaultExtData, order: unknown, signature: `0x${string}`, o?: {
+        timeoutMs?: number;
+    }): Promise<RelayerSubmitted>;
     /**
      * Keep the HTTP keep-alive connection to the relayer open (TLS + TCP set up before the click): one cheap GET of the
      * shared fee table (cached by the relayer, the same bytes for everyone; it also refreshes the local fee cache).
@@ -322,6 +356,7 @@ export declare class RelayerClient {
     /** the fee table if one was fetched within the cache time (no network), else undefined */
     cachedFees(): RelayerFeeTable | undefined;
     private postStream;
+    private openStream;
     /** `waitMs` > 0: long poll, the relayer answers as soon as the transaction is included (or `pending` after waitMs) */
     status(hash: string, waitMs?: number): Promise<RelayerStatus>;
     /** aggregate relayer latency (request -> sent -> included), per kind */

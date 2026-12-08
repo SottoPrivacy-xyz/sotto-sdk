@@ -15,8 +15,8 @@
  * The spending key never leaves the user. The report reveals the user's own history only.
  */
 import { type Address, type Hex, type PublicClient } from 'viem';
-import { SottoKeys } from './keys';
-import type { SottoWallet } from './wallet';
+import { SottoKeys } from './keys.js';
+import type { SottoWallet } from './wallet.js';
 export type HistoryType = 'deposit' | 'receive' | 'send' | 'withdraw' | 'swap-out' | 'swap-in' | 'merge' | 'perp-fund' | 'perp-return';
 export interface HistoryNote {
     pool: Address;

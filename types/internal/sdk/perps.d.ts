@@ -1,7 +1,7 @@
 import { type Address, type Hex } from 'viem';
 import { type PrivateKeyAccount } from 'viem/accounts';
-import { SottoKeys } from './keys';
-import { Note } from './note';
+import { SottoKeys } from './keys.js';
+import { Note } from './note.js';
 /**
  * Private Hyperliquid accounts (PerpEscrow v0).
  * Each private perp account is a fresh EVM key derived from the Sotto spending key, so it is recoverable from the

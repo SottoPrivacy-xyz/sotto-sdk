@@ -1,5 +1,5 @@
 import { type Address, type Hex } from 'viem';
-import type { Route } from './uniswap';
+import type { Route } from './uniswap.js';
 /**
  * KyberSwap Aggregator on Elysium (chain slug "elysium"): routes across every DEX it indexes on the chain
  * (Uniswap v2/v3/v4 incl. hooked v4 pools such as ElysPump and Montra, Ramses v3, ...).

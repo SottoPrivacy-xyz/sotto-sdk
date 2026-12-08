@@ -20,9 +20,9 @@
  */
 import { type Address, type Hex, type TypedDataDomain } from 'viem';
 import { type PrivateKeyAccount } from 'viem/accounts';
-import { SottoKeys } from './keys';
-import { Note } from './note';
-import { type BridgeIn, type BridgeOut, type BridgeTransferKeys, type RelayQuoteOptions } from './bridge';
+import { SottoKeys } from './keys.js';
+import { Note } from './note.js';
+import { type BridgeIn, type BridgeOut, type BridgeTransferKeys, type RelayQuoteOptions } from './bridge.js';
 /** Domain-separation tags of this flow (all from PRODUCT_TAG). Changing them after launch changes every account. */
 export declare const PERPS_DOMAINS: {
     /** secp256k1 key of one-time Hyperliquid account i */

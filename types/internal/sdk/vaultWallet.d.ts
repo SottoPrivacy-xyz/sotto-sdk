@@ -45,20 +45,20 @@
  * main notes and the token of that transaction becomes visible (progress `fee-visible` + warning FEE_VISIBLE).
  */
 import { type Address, type Hex, type PublicClient, type WalletClient, type LocalAccount } from 'viem';
-import { SottoKeys, type ShieldedAddress } from './keys';
-import { Note } from './note';
-import { type VaultArtifacts } from './vaultTx';
-import { IndexerClient, RelayerClient, type ClientOptions, type VaultKind } from './clients';
-import { OpTimeline, type MarkEvent, type Timed } from './timeline';
-import { QuoteBook, type QuoteBookOptions } from './quoteBook';
-import { PriceGuard, type PriceGuardOptions } from './priceGuard';
-import { type Route } from './uniswap';
-import type { Recipient } from './wallet';
-import { type PrivacyConfig, type PrivacyWarning, type DepositRecord } from './privacy';
-import { PrivacyQueue, type KVStore, type ScheduledItem, type Executor } from './scheduler';
-import { TicketDesk, type TicketDeskOptions } from './ticketDesk';
-import { QuickTrades, type QuickTradeOptions } from './quickTrade';
-import { FeeGuard, type FeeCapOptions } from './relayGuard';
+import { SottoKeys, type ShieldedAddress } from './keys.js';
+import { Note } from './note.js';
+import { type VaultArtifacts } from './vaultTx.js';
+import { IndexerClient, RelayerClient, type ClientOptions, type VaultKind } from './clients.js';
+import { OpTimeline, type MarkEvent, type Timed } from './timeline.js';
+import { QuoteBook, type QuoteBookOptions } from './quoteBook.js';
+import { PriceGuard, type PriceGuardOptions } from './priceGuard.js';
+import { type Route } from './uniswap.js';
+import type { Recipient } from './wallet.js';
+import { type PrivacyConfig, type PrivacyWarning, type DepositRecord } from './privacy.js';
+import { PrivacyQueue, type KVStore, type ScheduledItem, type Executor } from './scheduler.js';
+import { TicketDesk, type TicketDeskOptions } from './ticketDesk.js';
+import { QuickTrades, type QuickTradeOptions } from './quickTrade.js';
+import { FeeGuard, type FeeCapOptions } from './relayGuard.js';
 export interface VaultDeployment {
     chainId: number;
     hub: Address;
@@ -163,7 +163,7 @@ export interface LocalHistoryEntry {
     counterparty?: string;
     tokenOut?: Address;
 }
-export interface WithdrawOptions {
+export interface WithdrawOptions extends RelayOptions {
     /** account index of the fresh address (default: the next unused one) */
     freshIndex?: number;
     /**
@@ -197,6 +197,99 @@ export interface RequestPlan {
  * transfer fees at the relayer's (bucketed, same for everyone) fee is used.
  */
 export declare const GAS_NOTE_SIZES: readonly [bigint, bigint, bigint];
+/** the public fingerprints of one private transaction (they are on chain once it lands) */
+export interface SpendFingerprints {
+    nullifiers: Hex[];
+    commitments: Hex[];
+    /**
+     * a ticket: the hash of the order's output ciphertext, which is on chain with it. All orders of one ticket share the
+     * proof, so the other two cannot tell which of them was executed. Keep it with them
+     */
+    order?: Hex;
+}
+/** what one user action hands to the relayer (SottoVaultWallet.onRelay), once per submission, right before it */
+export interface RelayedSpend {
+    /** the action's id (timeline.ts); none for upkeep such as merges */
+    op?: string;
+    /** nullifiers of the wallet's own notes in it: whatever hash a relayer names, only a transaction with them is this one */
+    nullifiers: Hex[];
+    /** a swap: what the wallet's own quote said it brings */
+    quotedOut?: bigint;
+}
+export type SpendOutcome = {
+    status: 'landed';
+    hash: Hex;
+    blockNumber?: number;
+} | {
+    status: 'dead';
+} | {
+    status: 'open';
+};
+export interface SendOptions {
+    /**
+     * awaited when the proof is ready and BEFORE anything is submitted, once per submitted proof (again when a stale proof
+     * is made anew): store the fingerprints to learn later what became of it (spendOutcome). Throwing calls the send off.
+     */
+    beforeRelay?: (a: SpendFingerprints) => Promise<void>;
+    /** awaited right before a merge of own notes that this call needs first is submitted. Throwing calls the whole call off */
+    mayRelay?: () => Promise<void>;
+    /**
+     * earlier transactions of the SAME payment that may still land: this one spends at least one note of every one of them,
+     * so that the chain accepts at most one of them all (the proofs this call itself submits always count as well).
+     * EARLIER_NOTES_BUSY when that is not possible right now (no other one is made). An entry is the nullifiers of one, or the
+     * fingerprints `beforeRelay` gave: then the wallet looks itself, leaves out the ones that can never land any more, and
+     * returns the hash of one that did land instead of sending.
+     */
+    conflictWith?: readonly (readonly Hex[] | SpendFingerprints)[];
+    /**
+     * with `beforeRelay`: stop waiting when the relayer has not said within this time that it sent the transaction (default
+     * 60 s). It may still send it. Without `beforeRelay` there is no limit
+     */
+    answerMs?: number;
+    /** refuse (FEE_TOKEN_VISIBLE) instead of paying the relayer fee in the token, which would reveal it */
+    noVisibleFee?: boolean;
+    /** upkeep, not a user's action: proofs of clicks go first, no gas note is taken back from a prepared transaction */
+    background?: boolean;
+    /** refuse (SPEND_OVER_CAP) to pay more than this; see SpendCap */
+    cap?: SpendCap;
+    /**
+     * when the user asked for this action (unix ms, default: now). Give the time of the first try to every further try of one
+     * call: when another tab made the same action since then, this one is not sent (MADE_ELSEWHERE)
+     */
+    since?: number;
+}
+/** a call whose transactions are put on record, or that continues an earlier one (send, withdraw, swap, buyFast, sellFast) */
+export type RelayOptions = Pick<SendOptions, 'beforeRelay' | 'mayRelay' | 'conflictWith' | 'answerMs' | 'since'>;
+/** the relayer fees a confirm window showed (spendPreview), all transactions of the call together */
+export interface SpendCap {
+    feeToken: Address;
+    fee: bigint;
+    /** at most this many merges of own notes first */
+    merges: number;
+    /** made from the cached fee table a moment ago: no request for a new one at the click */
+    cached?: boolean;
+}
+/** what a swap of at most a typed amount does (swapPlan) */
+export interface SwapPlan {
+    /** the public amount that is swapped (rounded) */
+    amountIn: bigint;
+    /** the most that leaves the balance of tokenIn: amountIn, and the relayer fee when tokenIn pays it */
+    spent: bigint;
+    cap: SpendCap;
+}
+/** the numbers the user was shown: the swap is made within them or not at all (SPEND_OVER_CAP, BEYOND_LEVEL) */
+export interface SwapLimit extends Pick<SwapPlan, 'amountIn' | 'cap'> {
+    minOut: bigint;
+}
+/** a swap of exactly the amount a confirm window showed */
+export interface ExactSwapOptions extends Pick<SendOptions, 'noVisibleFee' | 'cap'> {
+    /**
+     * amountIn is swapped as it is (the caller rounded it: roundExitAmount) and the fee is paid on top of it
+     */
+    exactIn?: boolean;
+    /** the amount the user asked for, when amountIn was made from it: the same one again is the same swap, whatever the fee */
+    typed?: bigint;
+}
 /** a send / withdrawal result with its timeline (sendTimed, withdrawTimed, prepared submits) */
 export interface TimedHash extends Timed {
     hash: Hex;
@@ -240,6 +333,8 @@ export interface Prepared<R> {
     readonly route?: string;
     /** swaps: unix ms of the quote the route came from */
     readonly quotedAt?: number;
+    /** swaps prepared with `plan`: the amounts and fees the proof keeps to */
+    readonly plan?: SwapPlan;
     /** unix ms: after this the reservation ends and submit() prepares again (normal path, `reproved: true`) */
     expiresAt: number;
     readonly state: PreparedState;
@@ -256,8 +351,9 @@ export interface Prepared<R> {
      * relay it (click). No proof at the click unless the prepared one became invalid (inputs spent, root too old, fee
      * changed, swap deadline near or a better quote, relayer rejected it before sending): then it runs the normal
      * method once, transparently, and reports `reproved: true`. Rejects after cancel() or a second submit().
+     * `limit` (swaps): a proof outside it is not relayed; the one made instead keeps to it. `since`: see SendOptions.
      */
-    submit(): Promise<R & {
+    submit(limit?: SwapLimit, o?: Pick<SendOptions, 'since'>): Promise<R & {
         reproved: boolean;
         retryReason?: string;
     }>;
@@ -320,6 +416,24 @@ export declare const FRESH_LANE_SIZE = 4096;
 /** an index handed out but never submitted is handed out again only after this long (another tab may still use it) */
 export declare const FRESH_REUSE_AFTER_MS: number;
 export declare function ticketOutcomeUnknown(op: Pick<OpTimeline, 'timeline' | 'hash'>, fromMark: number, e: unknown): Error | null;
+/**
+ * What an action throws when it ends while something it handed to the relayer may still land, whatever stopped it (a
+ * refusal, a lost answer, the price, the fee cap). The message never repeats the one of `cause`.
+ */
+export interface OutcomeUnknownError extends Error {
+    code: 'OUTCOME_UNKNOWN';
+    /** what may still land */
+    open: SpendFingerprints[];
+    /** true: the relayer refused every one of them, false: the answer to at least one was lost */
+    refused: boolean;
+    /** this call handed over nothing: `open` is from an earlier try of the same action */
+    repeat?: true;
+    /** the transaction, when it is known */
+    hash?: Hex;
+    /** unix seconds: the relayer refuses its notes until then (it reverted on chain), so the same action fails until then */
+    retryAfter?: number;
+    cause: unknown;
+}
 export declare class SottoVaultWallet {
     readonly keys: SottoKeys;
     readonly client: PublicClient;
@@ -334,6 +448,7 @@ export declare class SottoVaultWallet {
     readonly queue: PrivacyQueue;
     onProgress?: (p: VaultProgress) => void;
     onPrivacy?: (w: PrivacyWarning) => void;
+    private readonly openActions;
     /** executors for custom scheduled kinds (e.g. 'fund' for alias / perp funding) */
     readonly executors: Record<string, Executor>;
     private rows;
@@ -391,8 +506,8 @@ export declare class SottoVaultWallet {
         /** how long to wait for the own RPC's receipt of a relayed transaction before leaving it to the indexer (default 20 s) */
         receiptTimeoutMs?: number;
         /**
-         * cross-context lock for fresh-index allocation (several tabs / workers on one store): the site wallet passes a Web
-         * Lock `sotto-fresh-<wallet>`; every allocation and every "submitting" mark runs inside it
+         * cross-context lock for everything that changes the fresh indexes (several tabs / workers on one store): the site wallet
+         * passes a Web Lock `sotto-fresh-<wallet>`. Default: the lock of this store and account (storeMutex), in every tab
          */
         freshLock?: <T>(fn: () => Promise<T>) => Promise<T>;
         /**
@@ -446,6 +561,8 @@ export declare class SottoVaultWallet {
     private prepOwners;
     /** notes the relayer just refused as in flight / spent (another device, a lagging view): avoided for a minute */
     private suspect;
+    /** told of everything right before it is handed to the relayer (the public SDK binds receipts to its trades with it); throwing calls it off */
+    onRelay?: (e: RelayedSpend) => void;
     /** prepared transactions by owner: a user's action may take back a WHYPE gas note a background preparation holds */
     private prepCancel;
     private reserveNotes;
@@ -495,6 +612,7 @@ export declare class SottoVaultWallet {
      * such as "did the position change since the quick sell was prepared"
      */
     localNotes(token: Address): Note[];
+    private localUnspent;
     /** the local balance of `token` (localNotes, no network) */
     localBalance(token: Address): bigint;
     /**
@@ -605,7 +723,7 @@ export declare class SottoVaultWallet {
     /**
      * A new fresh address (reserves it), from THIS DEVICE'S STORE ONLY: no chain read happens here (review SDK-1 N3: a
      * probe of the next address before every withdrawal told the RPC which addresses are coming).
-     *  - serialised in this process (N4) and, with `freshLock`, across tabs (round 3 R4);
+     *  - serialised in this process (N4) and across tabs (round 3 R4);
      *  - an index handed out earlier that never went into a submitted withdrawal, and is older than
      *    FRESH_REUSE_AFTER_MS, is handed out again (N5);
      *  - otherwise the next index of this install's LANE (a random lane, see FRESH_LANES): highest index in the lane
@@ -617,8 +735,7 @@ export declare class SottoVaultWallet {
         index: number;
     }>;
     private freshLock;
-    private readonly crossFreshLock?;
-    private crossFresh;
+    private readonly crossFresh;
     /** fresh indexes handed out in this process and not yet in a submitted withdrawal */
     private freshInProcess;
     /** this wallet instance (a tab, the extension worker, a bot process): who handed an index out */
@@ -631,7 +748,7 @@ export declare class SottoVaultWallet {
     /** a withdrawal to fresh address `to` is being submitted: from now on its index is never handed out again */
     private freshSubmitting;
     private freshSubmittingNow;
-    /** the withdrawal to `to` was refused BEFORE it was sent: its index may be handed out again */
+    /** the withdrawal was never handed to the relayer: its index may be handed out again (if the store fails, it stays used) */
     private freshNotSent;
     /** the fresh one-time addresses this device handed out (index + address), in the order they were first handed out */
     freshAccounts(): Promise<{
@@ -662,6 +779,11 @@ export declare class SottoVaultWallet {
     /** public addresses this wallet deposited from (device-local record) */
     depositRecords(): Promise<DepositRecord[]>;
     localHistory(): Promise<LocalHistoryEntry[]>;
+    private readonly listLock;
+    /** change one value of the store: read, changed and written in one turn, whatever other tabs do */
+    private update;
+    private recordDeposit;
+    /** the transaction is done: a store that cannot be written, or hangs, does not turn it into a failure or hold it up */
     private record;
     /** public deposits of `token` in the vault (anonymity hint from the shared token list) */
     publicDeposits(token: Address): Promise<number | undefined>;
@@ -709,10 +831,46 @@ export declare class SottoVaultWallet {
     }): Promise<RequestPlan & {
         hash?: Hex;
     }>;
-    /** Private transfer: `amount` arrives in full, the relayer fee is paid on top (from the gas note if possible). */
+    /**
+     * Private transfer: `amount` arrives in full, the relayer fee is paid on top (from the gas note if possible).
+     * One call pays at most once: proofs it makes again exclude the ones before. When it ends with an error although the
+     * relayer has one of them, it throws OUTCOME_UNKNOWN (OutcomeUnknownError), and the same payment again (recipient, token,
+     * exact amount) excludes it too (EARLIER_LANDED, once, when it landed). Each proof is on record before it is handed over, so
+     * that also holds after a crash. It needs this device's store. To tell equal payments apart keep the fingerprints yourself
+     * (`beforeRelay`) and pass them to the next try (`conflictWith`).
+     */
     send(token: Address, to: Recipient, amount: bigint): Promise<Hex>;
     /** send() that also returns the action's timeline (marks click ... confirmed, relayer timings, block) */
-    sendTimed(token: Address, to: Recipient, amount: bigint): Promise<TimedHash>;
+    sendTimed(token: Address, to: Recipient, amount: bigint, o?: SendOptions): Promise<TimedHash>;
+    /**
+     * Run one action of the user. `id` tells whether a later one is the same: then that one excludes what this one leaves
+     * open. Callers that keep the fingerprints themselves (`beforeRelay`, `conflictWith`) decide that on their own.
+     * How an earlier one ended is judged at the latest block, not at a final one (that would hold up every repeat for minutes):
+     * if the chain is reorganised after that, a transaction taken for dead can land after all.
+     */
+    private action;
+    private actionFailed;
+    /** what became of each transaction of these entries of the record */
+    private entryEnds;
+    /**
+     * RECORD_DAMAGED: start a new record of open transactions. Only after the user checked which of the last payments arrived:
+     * one that the old record knew can still land next to a new one. False: the record is fine, nothing was changed
+     */
+    resetOpenRecord(): Promise<boolean>;
+    /** the exactly-once options of a call, kept with its action: they hold on every way it may take */
+    private startAction;
+    /**
+     * What became of a transaction that was submitted without a clear answer (SendOptions.beforeRelay gave its
+     * fingerprints). 'landed' and 'dead' are read from a receipt of the wallet's OWN RPC, so a lying indexer or relayer
+     * cannot cause either: 'landed' = it is on chain; 'dead' = another transaction spent one of its notes, it can never
+     * land. 'open' = none of its notes is spent: it may still land (a reverted one too: anyone can submit it again).
+     * Throws when a service needed to tell is not available.
+     */
+    spendOutcome(a: SpendFingerprints & {
+        hash?: Hex;
+    }): Promise<SpendOutcome>;
+    /** spendOutcome for several transactions: what they have in common is looked up once */
+    private outcomes;
     private sendWith;
     private recordSend;
     /**
@@ -724,6 +882,8 @@ export declare class SottoVaultWallet {
     withdraw(token: Address, amount: bigint, recipient?: Address, o?: WithdrawOptions): Promise<Hex>;
     /** withdraw() that also returns the action's timeline (marks click ... confirmed, relayer timings, block) */
     withdrawTimed(token: Address, amount: bigint, recipient?: Address, o?: WithdrawOptions): Promise<TimedHash>;
+    /** any new one-time address is the same recipient: a repeat gets another one */
+    private withdrawId;
     private withdrawWith;
     /**
      * Withdraw EVERYTHING of `token` to the public `recipient` (leaving the system, e.g. emptying a test wallet): the two
@@ -751,16 +911,35 @@ export declare class SottoVaultWallet {
      * the same amount.
      */
     exitAmount(token: Address, amount: bigint): bigint;
+    /**
+     * What a swap of at most `amount` of tokenIn does now, so that a screen can show it and the swap keep to it. The cap is
+     * the fee now, merges included, with room for a rise. When a private WHYPE note pays it: the rounded amount, and the fee
+     * beside it (part of `spent` when tokenIn is WHYPE itself). Else tokenIn pays it, and the fee comes off BEFORE the
+     * rounding, so "all" stays payable; only a WHYPE buy keeps its amount
+     * (tickets and quick buys are made for it) and has the fee on top, as long as the balance covers both.
+     * From the notes known locally; `waitMs` bounds the wait for a first sync. `own`: for a preparation, which cannot use
+     * notes another one holds.
+     */
+    swapPlan(tokenIn: Address, amount: bigint, o?: {
+        own?: boolean;
+        group?: string;
+        waitMs?: number;
+    }): Promise<SwapPlan>;
+    /** exitAmount for a swap of `amount` that may use at most `max` (its fee comes off): one pick per `amount` while it fits */
+    private exitBelow;
     /** amounts of `token` this wallet already made public: its notes' amounts (deposits, swap outputs, returns) + history */
     private publicAmounts;
     /**
      * What a public exit of `amount` of `token` would really use, before anything is signed (show it in the UI):
      * `amount` is rounded under the policy (the same call with the returned amount keeps it: rounding is idempotent),
      * plus a warning when the typed amount equals one of this wallet's public amounts, and LEFTOVER_ONLY for a sell
-     * of nothing but an earlier sale's rounding leftover.
+     * of nothing but an earlier sale's rounding leftover. A withdrawal (`kind` 'withdraw', the default) also gets the
+     * deposit checks (`withdrawalWarnings`): an amount close to one of this wallet's deposits, a withdrawal soon after
+     * one, a token few people deposited, and `recipient` being an address this wallet deposited from.
      */
     exitPreview(token: Address, amount: bigint, o?: {
         kind?: 'withdraw' | 'swap';
+        recipient?: Address;
     }): Promise<{
         amount: bigint;
         requested: bigint;
@@ -768,6 +947,14 @@ export declare class SottoVaultWallet {
         leftover: bigint;
         warnings: PrivacyWarning[];
     }>;
+    /**
+     * The deposit checks of a withdrawal of `amount` (the public, rounded amount) of `token`, for the confirm screen:
+     * WITHDRAW_TO_DEPOSITOR, AMOUNT_MATCHES_DEPOSIT (within 1%), TIMING_NEAR_DEPOSIT (inside `timingWindowMs`) and
+     * LOW_ANONYMITY. LOW_ANONYMITY only when this wallet deposited the token itself: a token bought inside the pool
+     * has no deposit of the user's to be traced back to. The standard-amount hints stay with requestWithdrawal.
+     * Deposit records are device-local: a wallet restored on a new device starts without them.
+     */
+    withdrawalWarnings(token: Address, amount: bigint, recipient?: Address): Promise<PrivacyWarning[]>;
     /** rounding leftover of the last sale of `token` (device-local; cleared when the token is bought again) */
     private leftoverOf;
     private setLeftover;
@@ -832,7 +1019,10 @@ export declare class SottoVaultWallet {
         onError?: (e: unknown) => void;
     }): void;
     stopBackground(): void;
-    /** All routes for a private swap, best first. `amountIn` leaves your notes (adapter fee 0.3% included). */
+    /**
+     * The routes a private swap would try now, best first (without those the relayer refused in the last minutes). `amountIn`
+     * leaves your notes (adapter fee 0.3% included).
+     */
     quoteSwap(tokenIn: Address, tokenOut: Address, amountIn: bigint): Promise<Route[]>;
     /**
      * quoteSwap for DISPLAY (a panel's live quote, a price): answered from the QuoteBook's background stream of exactly
@@ -852,7 +1042,8 @@ export declare class SottoVaultWallet {
     private launchpadRoute;
     /**
      * Private swap: `amountIn` of tokenIn from your notes -> tokenOut, shielded straight back into the vault.
-     * Tries routes best-first; if the relayer's simulation rejects one, re-proves with the next.
+     * Tries routes best-first; if the relayer's simulation rejects one, re-proves with the next (which spends a note of all
+     * earlier ones: the chain accepts at most one).
      * `includeFee`: when the fee would come out of tokenIn (no gas note), take it out of amountIn ("sell all").
      */
     swap(tokenIn: Address, tokenOut: Address, amountIn: bigint, o?: {
@@ -865,7 +1056,7 @@ export declare class SottoVaultWallet {
             per: bigint;
         };
         noPreempt?: boolean;
-    }): Promise<SwapResult>;
+    } & RelayOptions & ExactSwapOptions): Promise<SwapResult>;
     /** the swap's amountIn after `includeFee` and the public-exit rounding (what leaves the notes, public) */
     private swapAmount;
     /** routes of a swap: the caller's, else a fresh QuoteBook entry, else quoted now (the book entry is returned too) */
@@ -904,13 +1095,16 @@ export declare class SottoVaultWallet {
      * click only signs an order), else a swap prepared for this token and size while it was on screen (QuickTrades,
      * `w.quick.set(token, { buy })`: the click only relays), else a normal private swap with a proof at the click.
      * `path` says which ran; `retryReason` why an earlier way was left (a ticket order refused, a prepared proof that
-     * became invalid or was refused).
+     * became invalid or was refused). `limit`: the numbers shown for this buy; a ticket or a prepared swap outside them
+     * is not used.
      */
     buyFast(tokenOut: Address, amountIn: bigint, o?: {
         slippageBps?: number;
         routes?: Route[];
         noPreempt?: boolean;
-    }): Promise<FastTradeResult>;
+        limit?: SwapLimit;
+    } & RelayOptions): Promise<FastTradeResult>;
+    private buyWith;
     /**
      * Private sell of `fractionBps` (100% / 50% / 25%) of a position. Click order: its sell ticket when one is ready (no
      * proof at the click), else the sell prepared for this share while the token was on screen (QuickTrades), else a
@@ -921,17 +1115,27 @@ export declare class SottoVaultWallet {
         routes?: Route[];
         allowLeftover?: boolean;
         noPreempt?: boolean;
-    }): Promise<FastTradeResult>;
+    } & RelayOptions): Promise<FastTradeResult>;
+    private sellWith;
+    /**
+     * May a normal trade follow a ticket order that did not go through? Returns when it may (it then excludes the order).
+     * Not when the outcome is unknown, and not when the relayer lets the order's notes rest (it reverted on chain): the
+     * relayer would refuse a trade that excludes the order, and one with other notes could be executed next to it.
+     */
+    private ticketFailed;
     /** a quick buy / sell through its prepared swap: the click's timeline continues in the prepared submit */
     private fastPrepared;
     private fastDone;
     /**
      * Spend `amount` of `token` from private notes to an adapter with proof-bound instructions (e.g. funding a one-time
      * Hyperliquid account: `spendToAdapter(plan.out.token, plan.vaultAmount, plan.elysiumBridge, plan.adapterData)`,
-     * see perpsFunding.ts). The relayer handles it as an adapter call (kind `swap`).
+     * see perpsFunding.ts). The relayer handles it as an adapter call (kind `swap`). `repeatOf`: what this one is for (its
+     * final recipient). One for something else is never taken for a second try; `adapterData` is new with every plan.
      */
     spendToAdapter(token: Address, amount: bigint, adapter: Address, adapterData: Hex, o?: {
         allowVisibleFee?: boolean;
+        repeatOf?: string;
+        since?: number;
     }): Promise<Hex>;
     /**
      * Prove a private send now, relay it at the click (`submit()`): the click then costs only the relay. See Prepared.
@@ -953,7 +1157,9 @@ export declare class SottoVaultWallet {
      * (normal swap path, all routes) when the relayer rejects it before the send (the refused route is then skipped),
      * its deadline is within 60 s, or (unless `requoteOnBetter: false`) the QuoteBook has a quote for the same swap
      * better by more than half the slippage. Default `ttlMs` 2 min. `group`: prepared swaps of one group may share the
-     * WHYPE gas note (QuickTrades: the quick buy and the quick sell of one token).
+     * WHYPE gas note (QuickTrades: the quick buy and the quick sell of one token). `plan`: amount and fees of swapPlan
+     * (instead of `includeFee`). `atLeast`: the minimum a screen shows for that amount; the proof takes it over while the
+     * price allows it.
      */
     prepareSwap(tokenIn: Address, tokenOut: Address, amountIn: bigint, o?: {
         slippageBps?: number;
@@ -963,6 +1169,11 @@ export declare class SottoVaultWallet {
         ttlMs?: number;
         group?: string;
         requoteOnBetter?: boolean;
+        plan?: boolean;
+        atLeast?: {
+            amountIn: bigint;
+            minOut: bigint;
+        };
     }): Prepared<SwapResult>;
     private rootWindow?;
     /** why a prepared proof cannot be relayed as it is (checked locally, no network), or undefined */
@@ -1030,6 +1241,15 @@ export declare class SottoVaultWallet {
      * kills that ticket).
      */
     /**
+     * What became of the transactions this action handed out before? Only asked about one whose note is spent as far as the
+     * indexer knows (so a refused route costs no request); decided by a receipt of the own RPC. Dead ones are forgotten;
+     * throws LandedEarlier when one is on chain, EARLIER_LANDED (once, whatever its age) when that one is from an earlier
+     * try of the user.
+     */
+    private judgeEarlier;
+    /** how long an action waits, once, for a transaction of another device that holds its notes */
+    private earlierWaitMs;
+    /**
      * Cancel the background preparations that hold the smallest WHYPE note able to pay a `kind` fee (never a ticket's
      * note, never one in flight). True when such a note was freed.
      */
@@ -1044,7 +1264,34 @@ export declare class SottoVaultWallet {
         fee: bigint;
         feeToken: Address;
     }>;
+    /**
+     * feePreview for spending `amount`, with the merges it needs first (one transaction spends at most two notes): `fee` is
+     * all of them together. `short`: the notes cannot pay it. Counted on the local notes; SendOptions.cap enforces it.
+     * `local`: no sync first; 'free' = without any note a prepared transaction holds, 'gas' = only WHYPE notes for the fee
+     * may be held by one (the default), 'all' = any note may be,
+     * and refused ones count too: the repeat of an open action spends them.
+     */
+    spendPreview(token: Address, kind: VaultKind, amount: bigint, o?: {
+        local?: 'free' | 'gas' | 'all';
+        group?: string;
+    }): Promise<{
+        via: 'gas-note' | 'token';
+        fee: bigint;
+        feeToken: Address;
+        merges: number;
+        short?: boolean;
+    }>;
+    /** the call's own copy of the cap (its merges are taken off it), and a fresh fee table: a stale one would be refused */
+    private startCap;
+    /** the fee of `plan`, or SPEND_OVER_CAP before anything is proved */
+    private withinCap;
     private buildSpend;
+    /**
+     * The notes of a retry: one note that EVERY earlier transaction of this payment spends (each retry is chosen like this,
+     * so there is one as long as none of them landed) plus what else the amount needs. It is used although the relayer
+     * refused it a moment ago; a background preparation that holds it gives it back.
+     */
+    private chooseConflicting;
     private relayerAddr?;
     /**
      * extData.relayer: `deployment.relayer` when set (and the relayer must report the same address), else the reported
@@ -1065,8 +1312,20 @@ export declare class SottoVaultWallet {
      * poll. At that moment progress `{ stage: 'included' }` + mark `included` fire (the UI can show the trade); the own
      * receipt is then read at once (it should exist: the relayer just saw the block) with the same bounded polling
      * (`receiptTimeoutMs`), and mark `confirmed` follows once it is applied.
+     *
+     * `proof`: the fingerprints of the transaction. From the moment it is handed over it stays with the action
+     * (`op.earlier`): a relayer that refuses a proof may keep it and submit it later.
      */
     private relayCore;
+    /** default of SendOptions.answerMs */
+    private relayAnswerMs;
+    /** transactions the relayer called included, without a receipt of the own RPC that spends their notes */
+    private readonly claimed;
+    /**
+     * Notes marked as spent on the relayer's word alone are free again when the own RPC does not know the transaction (or it
+     * spent other notes). `nullifiers`: only claims about these. An RPC that cannot be reached decides nothing.
+     */
+    private checkClaimed;
     /**
      * receipt from the wallet's own RPC, or null. Called once the relayer saw the transaction included: the first read
      * usually hits; a lagging node is polled again quickly at first (50 / 100 / 150 ms), then every 200 ms, at most

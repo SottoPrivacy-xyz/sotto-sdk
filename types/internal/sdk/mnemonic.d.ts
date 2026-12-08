@@ -1,4 +1,4 @@
-import { SottoKeys } from './keys';
+import { SottoKeys } from './keys.js';
 export declare const EVM_PATH = "m/44'/60'/0'/0/0";
 /** 12 words (128 bits) by default; 24 words with strength 256 */
 export declare const generateMnemonic: (strength?: 128 | 256) => string;

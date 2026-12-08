@@ -1,4 +1,7 @@
 import type { Address, Hex } from 'viem';
+import type { BuilderFee } from './builder.js';
+import type { Invoice } from './invoices.js';
+import type { IncomingPayment } from './payments.js';
 /** a token: its address, or 'HYPE' / 'WHYPE' / 'USDC' */
 export type TokenRef = Address | 'HYPE' | 'WHYPE' | 'USDC' | (string & {});
 /**
@@ -68,6 +71,11 @@ export interface Quote {
     amountIn: bigint;
     amountOut: bigint;
     route: string;
+    /**
+     * the app's own fee (`Sotto.connect({ builder })`), ON TOP of Sotto's fees and not part of `amountOut`. Show it to the
+     * user before the trade. Absent without a builder fee, and for a trade between two other tokens
+     */
+    builderFee?: BuilderFee;
 }
 /** events of a Sotto instance */
 export interface SottoEvents {
@@ -92,7 +100,10 @@ export interface SottoEvents {
         stage: string;
         detail?: string;
     };
-    /** a privacy warning about an exit (exact public amount, small anonymity set...) */
+    /**
+     * a privacy warning about an exit (exact public amount, small anonymity set...), or something that a memory-only store
+     * will forget (FRESH_INDEX_NOT_PERSISTED, BUILDER_FEE_NOT_PERSISTED)
+     */
     warning: {
         code: string;
         message: string;
@@ -106,6 +117,37 @@ export interface SottoEvents {
         error?: string;
         freshIndex?: number;
         to?: string;
+    };
+    /**
+     * a private payment arrived (while `payments.start()` or `invoices.start()` runs). Delivered at least once, also after a
+     * restart: process each `id` once. A handler that throws or rejects gets the payment again
+     */
+    payment: IncomingPayment;
+    /**
+     * a payment that was reported is not on chain any more: a reorganisation dropped its block (never with
+     * `finality: 'finalized'`). Undo what you did for this `id`, or wait: most come back in a later block and are then
+     * reported as 'payment' again, with the same id. At least once, like payments
+     */
+    'payment-reversed': IncomingPayment;
+    /**
+     * an invoice became paid, underpaid, overpaid, expired or late (see InvoiceStatus). At least once, like payments. When it
+     * is paid twice, 'paid' always comes before 'overpaid': deliver the order on 'paid' (once per invoice id), and treat
+     * 'overpaid' as "there is money to give back". `invoice` is the state of that moment; `invoices.get(id)` the newest one.
+     * `reversed`: the change is that `payment` is not on chain any more (see 'payment-reversed'): do not deliver
+     */
+    invoice: {
+        invoice: Invoice;
+        payment?: IncomingPayment;
+        reversed?: true;
+    };
+    /** the builder fee: 'accrued' = owed for the trade `hash`; 'settled' = paid to the builder in `hash` */
+    builder: {
+        type: 'accrued' | 'settled';
+        token: Address;
+        symbol: string;
+        amount: bigint;
+        formatted: string;
+        hash: Hex;
     };
     /** a background task failed (ticket upkeep, perps job tick, order pass) */
     error: {

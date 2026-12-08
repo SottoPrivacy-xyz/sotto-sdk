@@ -1,4 +1,4 @@
-import { SottoKeys, ShieldedAddress } from './keys';
+import { SottoKeys, ShieldedAddress } from './keys.js';
 /** vault note commitment, as in the circuit and SottoVault._commitment */
 export declare const vaultCommitment: (amount: bigint, pubkey: bigint, blinding: bigint, asset: bigint) => bigint;
 /**

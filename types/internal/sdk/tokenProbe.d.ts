@@ -9,7 +9,7 @@
  * token itself takes (or blocks).
  */
 import { type Address, type Hex, type PublicClient } from 'viem';
-import type { Finding } from './scanner';
+import type { Finding } from './scanner.js';
 export declare const PROBE_ADDRESS: "0x00000000000000000000000000000000001e7e00";
 export interface ProbeCall {
     target: Address;

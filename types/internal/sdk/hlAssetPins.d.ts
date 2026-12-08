@@ -9,7 +9,7 @@
  * (packages/sdk/test/fixtures-hl-markets.json); HYPE perp = 159. Testnet ids differ and are NOT pinned (empty table):
  * on testnet only the first-sight pinning applies.
  */
-import type { HlMarket, HlMarkets } from './hlTrading';
+import type { HlMarket, HlMarkets } from './hlTrading.js';
 export interface PinnedMarket {
     /** Hyperliquid coin id ('BTC', 'xyz:TSLA', '@107') */
     coin: string;

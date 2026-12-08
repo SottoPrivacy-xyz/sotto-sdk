@@ -20,8 +20,8 @@
  */
 import type { Address, Hex } from 'viem';
 import type { PrivateKeyAccount } from 'viem/accounts';
-import { HyperliquidClient, type HlUserSignedType, type Tif } from './hyperliquid';
-export * from './hlAssetPins';
+import { HyperliquidClient, type HlUserSignedType, type Tif } from './hyperliquid.js';
+export * from './hlAssetPins.js';
 export declare const HL_TRADING: {
     /** our fee: 0.025 % of notional = 2.5 bp = 25 tenths of a basis point (owner decision) */
     readonly builderFeeTenthsBps: 25;

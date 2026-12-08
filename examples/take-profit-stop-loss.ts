@@ -5,8 +5,8 @@
  *
  *   npx tsx take-profit-stop-loss.ts 0xTOKEN +60% -25% [trail%] [share]
  */
-import type { Sotto } from '@sotto/sdk/node'
-import { connectFromEnv, isMain, runUntil } from './_cli'
+import type { Sotto } from '@sottoprivacy/sdk/node'
+import { connectFromEnv, isMain, runUntil } from './_cli.js'
 
 export interface ExitConfig {
   token: string

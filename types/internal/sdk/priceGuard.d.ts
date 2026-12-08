@@ -1,5 +1,5 @@
 import { type Address } from 'viem';
-import type { Route } from './uniswap';
+import type { Route } from './uniswap.js';
 /**
  * Independent price check of the route a swap / ticket order is about to be proved or signed for
  * (security review 3, M-3).
